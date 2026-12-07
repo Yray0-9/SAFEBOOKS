@@ -1,0 +1,251 @@
+.workspace-notifications {
+    flex: 0 0 auto;
+}
+
+.workspace-notifications-toggle {
+    --bs-btn-color: #275bb6;
+    --bs-btn-bg: #f4f8ff;
+    --bs-btn-border-color: #d5e2fb;
+    --bs-btn-hover-color: #174ab5;
+    --bs-btn-hover-bg: #eaf2ff;
+    --bs-btn-hover-border-color: #bccff3;
+    --bs-btn-active-color: var(--bs-btn-hover-color);
+    --bs-btn-active-bg: var(--bs-btn-hover-bg);
+    --bs-btn-active-border-color: var(--bs-btn-hover-border-color);
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border-radius: 0.75rem;
+    font-size: 1.1rem;
+}
+
+.workspace-notifications-badge {
+    position: absolute;
+    top: -0.3rem;
+    right: -0.3rem;
+    min-width: 1.1rem;
+    padding: 0.15rem 0.3rem;
+    border-radius: 1rem;
+    background: #1d55bf;
+    color: #fff;
+    font-size: 0.65rem;
+    font-weight: 800;
+    line-height: 1;
+}
+
+.workspace-notifications-inbox {
+    --bs-dropdown-bg: #fff;
+    --bs-dropdown-color: #17325d;
+    --bs-dropdown-border-color: #d5e2fb;
+    width: min(21rem, calc(100vw - 2rem));
+    max-height: min(25rem, 65dvh);
+    overflow-y: auto;
+    padding: 0;
+    border-radius: 0.85rem;
+    box-shadow: 0 0.75rem 2rem rgb(25 52 100 / 14%);
+}
+
+.workspace-notifications-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border-bottom: 1px solid var(--bs-dropdown-border-color);
+}
+
+.workspace-notifications-header h2 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 800;
+}
+
+.workspace-notifications-mark-all {
+    --bs-btn-color: #174a9e;
+    --bs-btn-bg: #eff5ff;
+    --bs-btn-border-color: #b9cdf2;
+    --bs-btn-hover-color: #123b81;
+    --bs-btn-hover-bg: #e1ecff;
+    --bs-btn-hover-border-color: #83a8e5;
+    --bs-btn-active-color: var(--bs-btn-hover-color);
+    --bs-btn-active-bg: var(--bs-btn-hover-bg);
+    --bs-btn-active-border-color: var(--bs-btn-hover-border-color);
+    --bs-btn-disabled-color: #62728d;
+    --bs-btn-disabled-bg: #f6f8fc;
+    --bs-btn-disabled-border-color: #d5deee;
+    --bs-btn-disabled-opacity: 1;
+    --bs-btn-focus-shadow-rgb: 39, 91, 182;
+    padding: 0.35rem 0.65rem;
+    border-radius: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.workspace-notifications-empty {
+    margin: 0;
+    padding: 1.4rem 1rem;
+    text-align: center;
+    font-size: 0.85rem;
+}
+
+.workspace-notifications-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.workspace-notifications-item {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.7rem 0.75rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+
+.workspace-notifications-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    font-size: 0.75rem;
+}
+
+.workspace-notifications-list li + li {
+    border-top: 1px solid var(--bs-dropdown-border-color);
+}
+
+.workspace-notifications-actions {
+    display: flex;
+    gap: 0.45rem;
+    padding: 0 0.75rem 0.55rem;
+}
+
+.workspace-notifications-mark-one,
+.workspace-notifications-delete {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.15rem 0.35rem;
+    font-size: 0.75rem;
+    text-decoration: underline;
+}
+
+.workspace-notification-undo-button {
+    --bs-btn-color: #174a9e;
+    --bs-btn-border-color: #b9cdf2;
+    --bs-btn-hover-color: #123b81;
+    --bs-btn-hover-bg: #e1ecff;
+    --bs-btn-hover-border-color: #83a8e5;
+    --bs-btn-focus-shadow-rgb: 39, 91, 182;
+    font-weight: 700;
+}
+
+body.theme-dark .workspace-notification-undo-button {
+    --bs-btn-color: #c8dbff;
+    --bs-btn-border-color: #52739c;
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: #304d75;
+    --bs-btn-hover-border-color: #84a7d5;
+}
+
+.workspace-notifications-mark-one {
+    color: var(--bs-dropdown-link-color);
+}
+
+.workspace-notifications-delete {
+    --bs-btn-color: #a32736;
+    --bs-btn-hover-color: #7d1523;
+    --bs-btn-hover-bg: #fff0f2;
+}
+
+body.theme-dark .workspace-notifications-delete {
+    --bs-btn-color: #ffadb7;
+    --bs-btn-hover-color: #ffe2e5;
+    --bs-btn-hover-bg: #522938;
+}
+
+body.theme-dark .workspace-notifications-toggle {
+    --bs-btn-color: #adcaff;
+    --bs-btn-bg: #192942;
+    --bs-btn-border-color: #395275;
+    --bs-btn-hover-color: #e9f1ff;
+    --bs-btn-hover-bg: #243b5c;
+    --bs-btn-hover-border-color: #52739c;
+}
+
+body.theme-dark .workspace-notifications-inbox {
+    --bs-dropdown-bg: #18263b;
+    --bs-dropdown-color: #e5eeff;
+    --bs-dropdown-border-color: #395275;
+    --bs-dropdown-link-color: #e5eeff;
+    --bs-dropdown-link-hover-color: #fff;
+    --bs-dropdown-link-hover-bg: #243b5c;
+}
+
+body.theme-dark .workspace-notifications-mark-all {
+    --bs-btn-color: #c8dbff;
+    --bs-btn-bg: #243b5c;
+    --bs-btn-border-color: #52739c;
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: #304d75;
+    --bs-btn-hover-border-color: #84a7d5;
+    --bs-btn-disabled-color: #a0afc4;
+    --bs-btn-disabled-bg: #1e2d45;
+    --bs-btn-disabled-border-color: #395275;
+    --bs-btn-focus-shadow-rgb: 132, 167, 213;
+}
+
+.admin-console .workspace-notifications-toggle {
+    --bs-btn-color: var(--admin-accent, #1f5ed9);
+    --bs-btn-bg: #fff;
+    --bs-btn-border-color: #d9e5fb;
+    --bs-btn-hover-bg: #f8fbff;
+    --bs-btn-hover-border-color: #c9daf9;
+    --bs-btn-focus-shadow-rgb: 31, 94, 217;
+}
+
+body.theme-dark.admin-console .workspace-notifications-toggle {
+    --bs-btn-color: #aecdff;
+    --bs-btn-bg: #0f1c33;
+    --bs-btn-border-color: #25344f;
+    --bs-btn-hover-color: #d7e6ff;
+    --bs-btn-hover-bg: #16263f;
+    --bs-btn-hover-border-color: #3a5490;
+    --bs-btn-focus-shadow-rgb: 132, 167, 213;
+}
+.workspace-signout-dialog {
+    width: min(26rem, calc(100vw - 2rem));
+    padding: 1.5rem;
+    border: 1px solid #d5e2fb;
+    border-radius: 1rem;
+    background: #fff;
+    color: #17325d;
+}
+
+.workspace-signout-dialog:not([open]) {
+    display: none;
+}
+
+.workspace-signout-dialog::backdrop {
+    background: #eaf0fa;
+}
+
+.workspace-signout-dialog h2 {
+    margin: 0 0 0.6rem;
+    font-size: 1.15rem;
+    font-weight: 800;
+}
+
+body.theme-dark .workspace-signout-dialog {
+    background: #18263b;
+    color: #e5eeff;
+    border-color: #395275;
+}
+
+body.theme-dark .workspace-signout-dialog::backdrop {
+    background: #101929;
+}

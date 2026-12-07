@@ -448,7 +448,7 @@
                 <div class="settings-planned-row">
                     <div>
                         <p class="settings-field-label">Request account deactivation</p>
-                        <p class="settings-field-hint" id="settingsDeactivationRequestHint">
+                        <p class="settings-field-hint" id="settingsDeactivationRequestHint" role="status">
                             {% if deactivation_request_pending %}
                             Request pending admin review.
                             {% else %}
@@ -649,5 +649,5 @@
         defaultInitials: "{{ current_user_initials|default:'SB'|escapejs }}"
     };
 </script>
-<script src="{% static 'js/settings_page.js' %}"></script>
+<script src="{% static 'js/settings_page.js' %}?v=request-sync"></script>
 {% endblock %}

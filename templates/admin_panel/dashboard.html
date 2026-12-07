@@ -147,8 +147,9 @@
                         <h2>Needs Review</h2>
                         <p class="dashboard-panel-hint mb-0">Pending access and deactivation decisions.</p>
                     </div>
-                    <span class="dashboard-tag" id="adminDashboardNeedsReviewCount">0 items</span>
+                    <span class="dashboard-tag" id="adminDashboardNeedsReviewCount" aria-live="polite">0 items</span>
                 </div>
+                <p class="dashboard-panel-hint" id="adminReviewSyncStatus" role="status" hidden></p>
                 <div class="admin-review-grid" id="adminDashboardNeedsReviewList">
                     <div class="admin-empty-state">Loading admin review items...</div>
                 </div>
@@ -252,11 +253,12 @@
     window.SafeBooksAdminDashboardConfig = {
         urls: {
             dashboardSummaryApi: "{% url 'api_admin_dashboard_summary' %}",
+            reviewQueueApi: "{% url 'api_admin_review_queue' %}",
             loginPage: "{% url 'login' %}",
             bookkeepersPage: "{% url 'admin_bookkeepers' %}",
             approvalsPage: "{% url 'admin_approvals' %}",
         },
     };
 </script>
-<script src="{% static 'js/admin_dashboard_page.js' %}"></script>
+<script src="{% static 'js/admin_dashboard_page.js' %}?v=review-sync"></script>
 {% endblock %}

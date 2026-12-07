@@ -17,6 +17,7 @@
     <link href="{% static 'css/style.css' %}?v=20261101-toast-ui" rel="stylesheet" />
     <link href="{% static 'css/animations.css' %}" rel="stylesheet" />
     <link href="{% static 'css/skeleton.css' %}" rel="stylesheet" />
+    <link href="{% static 'css/workspace_notifications.css' %}?v=inbox-undo" rel="stylesheet" />
     {% block extra_css %}{% endblock %}
 </head>
 <body class="dashboard-page {% block body_class %}{% endblock %} skeleton-active">
@@ -38,6 +39,7 @@
                     </div>
                 </div>
                 <div class="dashboard-topbar-right">
+                    {% include 'base/partials/workspace_notifications.html' %}
                     {% include 'base/partials/bookkeeper_profile_menu.html' %}
                 </div>
             </header>
@@ -53,9 +55,17 @@
     <div class="toast-container position-fixed top-0 end-0 p-3 safebooks-toast-container" id="uiToastContainer" aria-live="polite" aria-atomic="true"></div>
     {% endblock %}
 
+    <dialog class="workspace-signout-dialog" id="workspaceSignoutDialog"
+            aria-labelledby="workspaceSignoutTitle" aria-describedby="workspaceSignoutMessage">
+        <h2 id="workspaceSignoutTitle">Account deactivation approved</h2>
+        <p id="workspaceSignoutMessage">Your request was approved. You have been signed out of SafeBooks.</p>
+        <button type="button" class="btn dashboard-action-btn primary" data-signout-continue autofocus>Continue to login</button>
+    </dialog>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
     <script src="{% static 'js/skeleton.js' %}"></script>
     <script src="{% static 'js/app_shared.js' %}?v=20261101-toast-ui"></script>
+    <script src="{% static 'js/workspace_notifications.js' %}?v=live-admin-inbox" defer></script>
     <script src="{% static 'js/transaction_code_labels.js' %}"></script>
     <script>
         (() => {

@@ -1,6 +1,7 @@
 from django.db import transaction
 
-from safebooks.models import AdminAuditLog, BookkeeperAccount, BookkeeperAuditLog, BookkeeperDeactivationRequest
+from safebooks.models import AdminAuditLog, AdminNotification, BookkeeperAccount, BookkeeperAuditLog, BookkeeperDeactivationRequest
+from safebooks.services.admin_notification_service import record_admin_notification
 from safebooks.services.security_service import _verify_current_password
 
 
@@ -77,17 +78,23 @@ def request_bookkeeper_deactivation(bookkeeper: BookkeeperAccount, payload: dict
             "errors": ["Current password is incorrect."],
         }
 
-    existing_request = get_pending_deactivation_request(bookkeeper)
-    if existing_request is not None:
-        return {
-            "ok": True,
-            "message": "A deactivation request is already waiting for admin review.",
-            "request": _serialize_request(existing_request),
-        }
-
     reason = _normalize_text(payload.get("reason"))[:255]
 
     with transaction.atomic():
+        bookkeeper = BookkeeperAccount.objects.select_for_update().filter(pk=bookkeeper.pk).first()
+        if bookkeeper is None or bookkeeper.status != BookkeeperAccount.STATUS_APPROVED:
+            return {
+                "ok": False,
+                "message": "Only active approved accounts can request deactivation.",
+                "errors": ["Only active approved accounts can request deactivation."],
+            }
+        existing_request = get_pending_deactivation_request(bookkeeper)
+        if existing_request is not None:
+            return {
+                "ok": True,
+                "message": "A deactivation request is already waiting for admin review.",
+                "request": _serialize_request(existing_request),
+            }
         request_obj = BookkeeperDeactivationRequest.objects.create(
             bookkeeper=bookkeeper,
             reason=reason,
@@ -115,6 +122,7 @@ def request_bookkeeper_deactivation(bookkeeper: BookkeeperAccount, payload: dict
             message="Requested account deactivation for admin review.",
             metadata={"request_id": request_obj.id},
         )
+        record_admin_notification(AdminNotification.DEACTIVATION_REQUESTED, request_obj.pk)
 
     return {
         "ok": True,

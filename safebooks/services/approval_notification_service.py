@@ -55,6 +55,25 @@ def send_approval_decision_email(account: BookkeeperAccount, action_type: str) -
     else:
         return _delivery_result(DELIVERY_SKIPPED, "This decision does not send an email.")
 
+    return _send_decision_email(recipient_email, subject, message)
+
+
+def send_deactivation_approval_email(account: BookkeeperAccount) -> dict:
+    if not getattr(settings, "SAFEBOOKS_APPROVAL_DECISION_EMAILS_ENABLED", True):
+        return _delivery_result(DELIVERY_SKIPPED, "Approval decision emails are disabled.")
+    recipient_email = str(account.email or "").strip()
+    if not recipient_email or preview_only_email_backend():
+        return _delivery_result(DELIVERY_SKIPPED, "The email cannot be sent using the current account or email configuration.")
+    return _send_decision_email(
+        recipient_email,
+        "Your SafeBooks deactivation request was approved",
+        "Your request to deactivate your SafeBooks account was approved. "
+        "You have been signed out and workspace access has been disabled.\n\n"
+        "Contact your SafeBooks system manager if you need help.\n\nSafeBooks",
+    )
+
+
+def _send_decision_email(recipient_email: str, subject: str, message: str) -> dict:
     try:
         sent_count = send_mail(
             subject,

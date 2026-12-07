@@ -6,6 +6,8 @@ from django.db.models.functions import Lower
 from django.utils import timezone
 
 from safebooks.models import AdminAuditLog, BookkeeperAccount, BookkeeperDeactivationRequest
+from safebooks.services.approval_notification_service import send_deactivation_approval_email
+from safebooks.services.bookkeeper_notification_service import record_deactivation_declined
 from safebooks.services.session_security_service import save_account_security_change
 
 
@@ -66,6 +68,8 @@ def _create_bookkeeper_audit_log(
     message: str,
     client_count: int,
     decision_note: str = "",
+    *,
+    approved_request_id: int | None = None,
 ) -> None:
     AdminAuditLog.objects.create(
         admin=admin_account,
@@ -80,6 +84,10 @@ def _create_bookkeeper_audit_log(
             "status": account.status,
             "client_count": client_count,
             "decision_note": str(decision_note or "").strip()[:255],
+            **({
+                "approved_deactivation_request_id": approved_request_id,
+                "approval_session_version": account.session_version,
+            } if approved_request_id is not None else {}),
         },
     )
 
@@ -274,7 +282,10 @@ def deactivate_bookkeeper(admin_account, bookkeeper_id: int, admin_password: str
             f"Deactivated bookkeeper account for {account.full_name}.",
             client_count,
             deactivation_request.reason if deactivation_request is not None else "",
+            approved_request_id=deactivation_request.pk if deactivation_request is not None else None,
         )
+        if deactivation_request is not None:
+            transaction.on_commit(lambda: send_deactivation_approval_email(account))
 
     return {
         "ok": True,
@@ -339,6 +350,7 @@ def decline_deactivation_request(admin_account, request_id: int, admin_password:
             account.clients.count(),
             clean_note,
         )
+        record_deactivation_declined(request_obj)
 
     return {
         "ok": True,

@@ -8603,30 +8603,9 @@ body.theme-dark #deactivationRequestModal #deactivationRequestModalReason {
     color: #fef3c7 !important;
 }
 
-body.theme-dark #deactivationRequestModal #deactivationRequestModalDeclineBtn {
-    background: #2a151d !important;
-    border: 1px solid #5c202e !important;
-    color: #fca5a5 !important;
-    font-weight: 700;
-}
-
-body.theme-dark #deactivationRequestModal #deactivationRequestModalDeclineBtn:hover {
-    background: #e11d48 !important;
-    border-color: #e11d48 !important;
-    color: #ffffff !important;
-}
-
+body.theme-dark #deactivationRequestModal #deactivationRequestModalDeclineBtn,
 body.theme-dark #deactivationRequestModal #deactivationRequestModalApproveBtn {
-    background: #2b1f0d !important;
-    border: 1px solid #78350f !important;
-    color: #fcd34d !important;
     font-weight: 700;
-}
-
-body.theme-dark #deactivationRequestModal #deactivationRequestModalApproveBtn:hover {
-    background: #d97706 !important;
-    border-color: #d97706 !important;
-    color: #ffffff !important;
 }
 
 /* Bookkeepers Action Confirmation Modal Dark Mode */

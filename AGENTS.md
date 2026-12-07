@@ -2,7 +2,7 @@
 
 ## Read first
 
-Inspect only the files directly related to the request, including the relevant view, service, model, template, browser-side code, and tests.
+Read this file before changing SafeBooks code, UI, or configuration. Inspect only the files directly related to the request, including the relevant view, service, model, template, browser-side code, and tests.
 
 SafeBooks is a Django financial-management application. Changes must be narrow, explainable, and safe for bookkeepers and their clients.
 
@@ -53,6 +53,9 @@ SafeBooks is a Django financial-management application. Changes must be narrow, 
 - Group workflow counts without a correlated latest-record subquery per joined detail; preserve entry-date/ID ordering with a bounded latest-record batch. Analytics database failures return safe JSON 503 without partial data or exception details; loading/failure must not claim records are missing. Forecast requests may reuse identical immutable inputs only within that request, with independent client metadata; enforce the combined 8-distinct-fit/960-fit-observation budget before any fit. Unsupported, incomplete, or irregular histories do not consume fit budget. Restore drills must use disposable databases; before a real recovered system reopens, invalidate restored sessions/auth state and reconcile security changes lost after the backup. Never restore over a live database without explicit approval.
 
 ## Frontend change rules
+
+- Use SafeBooks dialogs, inline feedback, or shared toasts for application prompts and confirmations. Avoid browser-native `alert()`, `confirm()`, and `prompt()` for application workflows. Follow the existing theme, keyboard behavior, and accessibility patterns.
+- Deleting a Bookkeeper notification removes it from the visible inbox immediately and offers Undo in an eight-second toast. Undo cancels the pending write. When the window expires, or when the user leaves the page, submit the existing owner-scoped delete once. Keep other notices and their read state intact, and reconcile with the server if deletion cannot be confirmed.
 
 - Client Add/Edit forms require an explicit VAT or Non-VAT selection and show a required marker and dropdown arrow. Existing unset registrations remain unset until the bookkeeper selects a value. Add Client offers an optional suffix dropdown and retains the existing combined client-name payload.
 

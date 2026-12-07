@@ -110,8 +110,8 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn dashboard-action-btn outline" data-bs-dismiss="modal">Close</button>
-                <button type="button" class="btn dashboard-action-btn reject" id="deactivationRequestModalDeclineBtn">Decline Request</button>
-                <button type="button" class="btn dashboard-action-btn deactivate" id="deactivationRequestModalApproveBtn">Approve Request</button>
+                <button type="button" class="btn dashboard-action-btn deactivate" id="deactivationRequestModalDeclineBtn">Decline Request</button>
+                <button type="button" class="btn dashboard-action-btn reject" id="deactivationRequestModalApproveBtn">Approve Request</button>
             </div>
         </div>
     </div>
@@ -171,6 +171,7 @@
                     <span class="dashboard-tag" id="bookkeepersCountTag">0 bookkeepers</span>
                 </div>
               <!--  <p class="dashboard-section-hint">Search and review bookkeeper accounts. Actions remain disabled until wiring is complete.</p> -->
+                <p class="dashboard-panel-hint" id="bookkeepersSyncStatus" role="status" hidden></p>
                 <div class="dashboard-table-toolbar" aria-label="Bookkeeper directory controls">
                     <div class="admin-bookkeeper-toolbar-row d-flex align-items-center gap-2 w-100">
                         <label class="dashboard-table-search admin-bookkeeper-search" aria-label="Search bookkeepers by name or email">
@@ -288,11 +289,12 @@
     window.SafeBooksAdminBookkeepersConfig = {
         urls: {
             bookkeepersApi: "{% url 'api_admin_bookkeepers' %}",
+            bookkeepersSyncApi: "{% url 'api_admin_bookkeepers_sync' %}",
             bookkeepersBaseApi: "{% url 'api_admin_bookkeepers' %}",
             deactivationRequestsBaseApi: "/api/admin/bookkeepers/deactivation-requests/",
             loginPage: "{% url 'login' %}",
         },
     };
 </script>
-<script src="{% static 'js/admin_bookkeepers_page.js' %}?v=20260905-errorinside"></script>
+<script src="{% static 'js/admin_bookkeepers_page.js' %}?v=directory-sync"></script>
 {% endblock %}
