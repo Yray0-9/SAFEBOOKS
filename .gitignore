@@ -7,9 +7,8 @@ __pycache__/
 db.sqlite3
 /media
 
-# Archived database backups and their reports stay local.
-/cleanup_archive/**/backups/
-/cleanup_archive/non_runtime_20260427_034851/datadump.json
+# Keep local archives, including database backups, out of Git.
+/cleanup_archive/
 
 # Virtual environment
 .venv/
