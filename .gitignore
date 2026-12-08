@@ -16,3 +16,7 @@ env/
 
 # Environment variables
 .env
+.env.*
+
+# Keep local archives, including database backups, out of Git.
+/cleanup_archive/
