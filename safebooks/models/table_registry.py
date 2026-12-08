@@ -16,6 +16,8 @@ from .financial_record_line_model import FinancialRecordLine
 from .workspace_defaults_model import WorkspaceDefaults
 from .deactivation_request_model import BookkeeperDeactivationRequest
 from .bookkeeper_audit_model import BookkeeperAuditLog
+from .bookkeeper_notification_model import BookkeeperNotification
+from .admin_notification_model import AdminNotification
 
 ALL_TABLE_MODELS = (
     AdminAccount,
@@ -24,6 +26,8 @@ ALL_TABLE_MODELS = (
     BookkeeperProof,
     BookkeeperDeactivationRequest,
     BookkeeperAuditLog,
+    BookkeeperNotification,
+    AdminNotification,
     Client,
     Period,
     FinancialRecord,

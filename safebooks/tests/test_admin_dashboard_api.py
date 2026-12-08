@@ -3,12 +3,13 @@ from safebooks.tests.session_helpers import bind_authenticated_session
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.contrib.auth.hashers import make_password
+from django.test import Client as BrowserClient, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from safebooks.models import AdminAccount, BookkeeperAccount, BookkeeperDeactivationRequest, Client
-from safebooks.views import SESSION_ADMIN_ID_KEY, SESSION_BOOKKEEPER_ID_KEY
+from safebooks.views import SESSION_ADMIN_ID_KEY, SESSION_ADMIN_LAST_ACTIVITY_AT_KEY, SESSION_BOOKKEEPER_ID_KEY
 
 
 class AdminDashboardApiTests(TestCase):
@@ -42,6 +43,48 @@ class AdminDashboardApiTests(TestCase):
         payload = response.json()
         self.assertFalse(payload.get("ok"))
         self.assertEqual(payload.get("message"), "Admin authentication required.")
+
+    @override_settings(SAFEBOOKS_ADMIN_SESSION_IDLE_TIMEOUT_SECONDS=120)
+    def test_review_queue_reflects_new_requests_without_renewing_admin_idle_timeout(self):
+        queue_url = reverse("api_admin_review_queue")
+        self.assertEqual(self.client.get(queue_url).status_code, 401)
+        self._login_admin(self._create_admin())
+        self.assertEqual(self.client.get(queue_url).json()["needs_review"]["total_attention"], 0)
+        last_activity = self.client.session[SESSION_ADMIN_LAST_ACTIVITY_AT_KEY]
+
+        for number in range(4):
+            existing = self._create_bookkeeper(f"queued-{number}", BookkeeperAccount.STATUS_APPROVED)
+            BookkeeperDeactivationRequest.objects.create(bookkeeper=existing)
+
+        bookkeeper = self._create_bookkeeper("new-request", BookkeeperAccount.STATUS_APPROVED)
+        bookkeeper.password_hash = make_password("bookkeeper-test-password")
+        bookkeeper.save(update_fields=["password_hash"])
+        other_browser = BrowserClient()
+        session = other_browser.session
+        session[SESSION_BOOKKEEPER_ID_KEY] = bookkeeper.pk
+        bind_authenticated_session(session)
+        session.save()
+        self.assertEqual(other_browser.get(queue_url).status_code, 403)
+        self.assertEqual(other_browser.post(
+            reverse("api_settings_deactivation_request"),
+            {"current_password": "bookkeeper-test-password", "reason": "Demo request"},
+            content_type="application/json",
+        ).status_code, 201)
+
+        now = timezone.now()
+        with patch("safebooks.views.timezone.now", return_value=now + timedelta(seconds=65)):
+            response = self.client.get(queue_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(self.client.session[SESSION_ADMIN_LAST_ACTIVITY_AT_KEY], last_activity)
+        review = response.json()["needs_review"]
+        self.assertEqual(review["total_attention"], 5)
+        self.assertEqual(len(review["deactivation_requests"]), 4)
+        self.assertEqual(review["deactivation_requests"][0]["bookkeeper_id"], bookkeeper.pk)
+        self.assertNotIn("reason", review["deactivation_requests"][0])
+
+        with patch("safebooks.views.timezone.now", return_value=now + timedelta(seconds=121)):
+            self.assertEqual(self.client.get(queue_url).status_code, 401)
 
     def test_admin_dashboard_blocks_bookkeeper_session(self):
         bookkeeper = self._create_bookkeeper("blocked", BookkeeperAccount.STATUS_APPROVED)

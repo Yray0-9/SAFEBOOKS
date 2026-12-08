@@ -864,20 +864,63 @@
         clearInlineStatus(deactivationRequestStatus);
     };
 
-    const markDeactivationRequestPending = () => {
+    let deactivationStatusRequest = null;
+    let deactivationStatusRetry = null;
+    let deactivationSubmitting = false;
+
+    const renderDeactivationRequestState = (pending, latestRequest) => {
         if (openDeactivationRequestButton) {
-            openDeactivationRequestButton.textContent = "Request Pending";
-            openDeactivationRequestButton.disabled = true;
-            openDeactivationRequestButton.setAttribute("aria-disabled", "true");
-            openDeactivationRequestButton.removeAttribute("data-bs-toggle");
-            openDeactivationRequestButton.removeAttribute("data-bs-target");
+            openDeactivationRequestButton.textContent = pending ? "Request Pending" : "Request Deactivation";
+            openDeactivationRequestButton.disabled = pending;
+            if (pending) openDeactivationRequestButton.setAttribute("aria-disabled", "true");
+            else openDeactivationRequestButton.removeAttribute("aria-disabled");
         }
         if (deactivationRequestHint) {
-            deactivationRequestHint.textContent = "Request pending admin review.";
+            const message = pending
+                ? "Request pending admin review."
+                : latestRequest?.status === "rejected"
+                    ? "Your last request was declined. You can submit a new request."
+                    : "Submit a request for admin review before this account is disabled.";
+            if (deactivationRequestHint.textContent.trim() !== message) {
+                deactivationRequestHint.textContent = message;
+            }
+        }
+    };
+
+    const syncDeactivationRequest = async () => {
+        window.clearTimeout(deactivationStatusRetry);
+        if (!deactivationRequestUrl || !openDeactivationRequestButton || deactivationSubmitting || document.hidden) return;
+        deactivationStatusRequest?.abort();
+        const controller = new AbortController();
+        deactivationStatusRequest = controller;
+        try {
+            const response = await fetch(deactivationRequestUrl, {
+                headers: { Accept: "application/json" },
+                credentials: "same-origin",
+                cache: "no-store",
+                signal: controller.signal,
+            });
+            if (deactivationStatusRequest !== controller) return;
+            if (response.status === 401 || response.status === 403) return;
+            const result = await parseJsonSafe(response);
+            if (deactivationStatusRequest !== controller) return;
+            if (response.ok && result?.ok === true
+                && (result.pending_request === null || result.pending_request?.status === "pending")) {
+                renderDeactivationRequestState(Boolean(result.pending_request), result.latest_request);
+            } else {
+                throw new Error("Deactivation status could not be confirmed.");
+            }
+        } catch {
+            if (deactivationStatusRequest === controller && !document.hidden) {
+                deactivationStatusRetry = window.setTimeout(syncDeactivationRequest, 10000);
+            }
+        } finally {
+            if (deactivationStatusRequest === controller) deactivationStatusRequest = null;
         }
     };
 
     const handleDeactivationRequestSubmit = async () => {
+        if (deactivationSubmitting) return;
         if (!deactivationRequestUrl || !deactivationRequestForm) {
             showToast("Deactivation requests are unavailable.", "warning");
             return;
@@ -893,6 +936,9 @@
             return;
         }
 
+        deactivationSubmitting = true;
+        deactivationStatusRequest?.abort();
+        deactivationStatusRequest = null;
         setButtonLoading(deactivationRequestButton, true, "Submitting...");
         setInlineStatus(deactivationRequestStatus, "Submitting request...", "warning");
         setDeactivationSubmittingState(true);
@@ -919,7 +965,7 @@
 
             setInlineStatus(deactivationRequestStatus, "Request submitted", "success");
             submitted = true;
-            markDeactivationRequestPending();
+            renderDeactivationRequestState(true);
             showToast(result.message || "Deactivation request submitted.", "success");
             window.setTimeout(() => {
                 if (deactivationRequestModal) {
@@ -930,10 +976,12 @@
             setInlineStatus(deactivationRequestStatus, "Request failed", "danger");
             showToast(error && error.message ? String(error.message) : "Unable to submit deactivation request.", "danger");
         } finally {
+            deactivationSubmitting = false;
             setButtonLoading(deactivationRequestButton, false);
             if (!submitted) {
                 setDeactivationSubmittingState(false);
             }
+            syncDeactivationRequest();
         }
     };
 
@@ -1632,6 +1680,10 @@
         bindSectionInputs();
         bindThemeControls();
         bindSecurityActions();
+        document.addEventListener("safebooks:notification-inbox-changed", syncDeactivationRequest);
+        document.addEventListener("visibilitychange", syncDeactivationRequest);
+        window.addEventListener("pageshow", syncDeactivationRequest);
+        syncDeactivationRequest();
         bindSettingsScrollSpy();
         bindHeaderActions();
         syncThemeState();

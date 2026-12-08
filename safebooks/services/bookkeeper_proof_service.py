@@ -4,7 +4,8 @@ import uuid
 from django.db import transaction
 from django.urls import reverse
 
-from safebooks.models import BookkeeperAccount, BookkeeperAuditLog, BookkeeperProof
+from safebooks.models import AdminNotification, BookkeeperAccount, BookkeeperAuditLog, BookkeeperProof
+from safebooks.services.admin_notification_service import record_admin_notification
 from safebooks.validators.bookkeeper_proof_validator import validate_proof
 
 
@@ -43,4 +44,5 @@ def save_proof(account_id, upload, document_type, document_name, expected_revisi
             target_id=proof.id, message="Submitted bookkeeping verification proof.",
             metadata={"revision": str(proof.revision), "sha256": proof.sha256},
         )
+        record_admin_notification(AdminNotification.PROOF_SUBMITTED, proof.revision)
     return {"ok": True, "message": "Proof submitted for admin review.", "proof": proof_metadata(proof)}, 200

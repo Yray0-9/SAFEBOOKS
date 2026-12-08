@@ -1,14 +1,17 @@
 import json
 import logging
-from functools import wraps
+from functools import partial, wraps
 from hashlib import sha256
+from importlib import import_module
 import secrets
 from urllib.parse import urlencode, urlsplit
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.core.cache import cache
+from django.core.handlers.asgi import ASGIRequest
 from django.db import DatabaseError, transaction
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse, StreamingHttpResponse
 from django.shortcuts import redirect, render
 from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
@@ -19,6 +22,11 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from safebooks.models import AdminAccount, AdminAuditLog, BookkeeperAccount, BookkeeperAuditLog, Client
 from safebooks.models import BookkeeperProof
+from safebooks.services.bookkeeper_notification_service import (
+    DEACTIVATION_APPROVED,
+    DEACTIVATION_APPROVED_MESSAGE,
+    bookkeeper_session_end_reason,
+)
 from safebooks.services.bookkeeper_proof_service import proof_metadata, save_proof
 from safebooks.services.auth_service import (
     authenticate_google_bookkeeper,
@@ -95,7 +103,7 @@ from safebooks.services.bookkeeper_audit_service import (
     list_bookkeeper_audit_logs,
     record_bookkeeper_audit,
 )
-from safebooks.services.admin_dashboard_service import get_admin_dashboard_summary
+from safebooks.services.admin_dashboard_service import get_admin_dashboard_summary, get_admin_review_queue
 from safebooks.services.admin_profile_service import (
     change_admin_password,
     get_admin_profile,
@@ -116,6 +124,7 @@ logger = logging.getLogger(__name__)
 
 
 SESSION_BOOKKEEPER_ID_KEY = "safebooks_bookkeeper_id"
+SESSION_BOOKKEEPER_SIGNOUT_KEY = "safebooks_bookkeeper_signout_reason"
 SESSION_BOOKKEEPER_AUTH_HASH_KEY = "safebooks_bookkeeper_auth_hash"
 SESSION_BOOKKEEPER_TWO_FACTOR_SETUP_KEY = "safebooks_bookkeeper_two_factor_setup"
 SESSION_BOOKKEEPER_TWO_FACTOR_CHALLENGE_KEY = "safebooks_bookkeeper_two_factor_challenge"
@@ -355,7 +364,12 @@ def _get_session_bookkeeper(request):
     ):
         # Never bootstrap a missing proof from an account ID: it may be an old
         # session that did not complete 2FA or predates a password reset.
+        reason = bookkeeper_session_end_reason(account, request.session.get(SESSION_BOOKKEEPER_AUTH_HASH_KEY))
         request.session.flush()
+        if reason == DEACTIVATION_APPROVED:
+            # Preserve only the reason in a fresh, unauthenticated session.
+            request.session[SESSION_BOOKKEEPER_SIGNOUT_KEY] = reason
+            request.session.set_expiry(120)
         return None
     if not request.session.get_expire_at_browser_close():
         # Upgrade sessions created before the browser-close policy so the
@@ -366,7 +380,7 @@ def _get_session_bookkeeper(request):
     return account
 
 
-def _get_session_admin(request):
+def _get_session_admin(request, *, refresh_activity=True):
     account_id = _session_timestamp(request.session.get(SESSION_ADMIN_ID_KEY))
     if not account_id:
         return None
@@ -390,7 +404,7 @@ def _get_session_admin(request):
     last_activity_at = _session_timestamp(
         request.session.get(SESSION_ADMIN_LAST_ACTIVITY_AT_KEY)
     )
-    if now_timestamp - last_activity_at >= 60:
+    if refresh_activity and now_timestamp - last_activity_at >= 60:
         request.session[SESSION_ADMIN_LAST_ACTIVITY_AT_KEY] = now_timestamp
         request.session.modified = True
 
@@ -722,10 +736,17 @@ def require_bookkeeper_auth(view_func):
                 return redirect("admin_dashboard")
 
             if _is_api_request(request):
-                return JsonResponse(
-                    {"ok": False, "message": "Authentication required."},
-                    status=401,
-                )
+                result = {"ok": False, "message": "Authentication required."}
+                route = request.resolver_match.url_name if request.resolver_match else None
+                if (
+                    route in {"api_bookkeeper_notifications", "api_bookkeeper_notification_stream",
+                              "api_bookkeeper_notifications_read_all", "api_bookkeeper_notification_read",
+                              "api_bookkeeper_notification_delete"}
+                    and request.session.get(SESSION_BOOKKEEPER_SIGNOUT_KEY) == DEACTIVATION_APPROVED
+                ):
+                    result["session_end_reason"] = DEACTIVATION_APPROVED
+                    return _no_store_json(result, status=401)
+                return JsonResponse(result, status=401)
 
             login_url = reverse("login")
             next_path = request.get_full_path()
@@ -798,10 +819,13 @@ def require_bookkeeper_auth(view_func):
     return _wrapped_view
 
 
-def require_admin_auth(view_func):
+def require_admin_auth(view_func=None, *, refresh_activity=True):
+    if view_func is None:
+        return partial(require_admin_auth, refresh_activity=refresh_activity)
+
     @wraps(view_func)
     def _wrapped_view(request, *args, **kwargs):
-        account = _get_session_admin(request)
+        account = _get_session_admin(request, refresh_activity=refresh_activity)
         if account is None:
             bookkeeper_account = _get_session_bookkeeper(request)
             if bookkeeper_account is not None:
@@ -890,7 +914,13 @@ def login_page_view(request):
             return render(request, "authentication/login.html", _build_auth_page_context(request))
         return redirect("dashboard")
 
-    return render(request, "authentication/login.html", _build_auth_page_context(request))
+    feedback = None
+    if request.session.pop(SESSION_BOOKKEEPER_SIGNOUT_KEY, None) == DEACTIVATION_APPROVED:
+        feedback = {
+            "auth_feedback_message": DEACTIVATION_APPROVED_MESSAGE,
+            "auth_feedback_level": "warning",
+        }
+    return render(request, "authentication/login.html", _build_auth_page_context(request, feedback))
 
 
 def signup_page_view(request):
@@ -1537,8 +1567,10 @@ def bookkeeper_two_factor_disable_api_view(request):
 @require_bookkeeper_auth
 def settings_deactivation_request_api_view(request):
     if request.method == "GET":
-        result = get_deactivation_request_status(request.bookkeeper_account)
-        return JsonResponse(result)
+        try:
+            return _no_store_json(get_deactivation_request_status(request.bookkeeper_account))
+        except DatabaseError:
+            return _no_store_json({"ok": False, "message": "Request status is unavailable right now."}, status=503)
 
     payload = _decode_request_data(request)
     if payload is None:
@@ -1547,7 +1579,12 @@ def settings_deactivation_request_api_view(request):
             status=400,
         )
 
-    result = request_bookkeeper_deactivation(request.bookkeeper_account, payload)
+    try:
+        result = request_bookkeeper_deactivation(request.bookkeeper_account, payload)
+    except DatabaseError:
+        return _no_store_json({
+            "ok": False, "message": "Could not confirm the deactivation request. Check the request status before trying again.",
+        }, status=503)
     if result.get("ok"):
         return JsonResponse(result, status=201)
 
@@ -1817,9 +1854,7 @@ def admin_approvals_retry_email_api_view(request, bookkeeper_id):
     return JsonResponse(result, status=_resolve_admin_approval_error_status(result))
 
 
-@require_http_methods(["GET"])
-@require_admin_auth
-def admin_bookkeepers_api_view(request):
+def _admin_bookkeepers_listing(request):
     status_value = (request.GET.get("status") or "").strip()
     search_value = (request.GET.get("search") or "").strip()
     sort_value = (request.GET.get("sort") or "").strip()
@@ -1837,6 +1872,23 @@ def admin_bookkeepers_api_view(request):
         page_size_value,
     )
     return JsonResponse(result)
+
+
+@require_http_methods(["GET"])
+@require_admin_auth
+def admin_bookkeepers_api_view(request):
+    return _admin_bookkeepers_listing(request)
+
+
+@require_http_methods(["GET"])
+@require_admin_auth(refresh_activity=False)
+def admin_bookkeepers_sync_api_view(request):
+    try:
+        response = _admin_bookkeepers_listing(request)
+    except DatabaseError:
+        return _no_store_json({"ok": False, "message": "Bookkeeper directory is unavailable right now."}, status=503)
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @require_http_methods(["POST"])
@@ -1868,7 +1920,13 @@ def admin_bookkeepers_deactivation_request_decline_api_view(request, request_id)
     payload = _decode_request_data(request) or {}
     admin_password = payload.get("admin_password") or payload.get("password")
     admin_note = payload.get("admin_note") or payload.get("note")
-    result = decline_deactivation_request(request.admin_account, request_id, admin_password, admin_note)
+    try:
+        result = decline_deactivation_request(request.admin_account, request_id, admin_password, admin_note)
+    except DatabaseError:
+        return _no_store_json(
+            {"ok": False, "message": "Could not confirm the decision. Refresh the requests list and check."},
+            status=503,
+        )
     if result.get("ok"):
         return JsonResponse(result)
 
@@ -1919,6 +1977,15 @@ def admin_dashboard_summary_api_view(request):
         load_page_size=load_page_size or 5,
     )
     return JsonResponse(result)
+
+
+@require_http_methods(["GET"])
+@require_admin_auth(refresh_activity=False)
+def admin_review_queue_api_view(request):
+    try:
+        return _no_store_json({"ok": True, "needs_review": get_admin_review_queue()})
+    except DatabaseError:
+        return _no_store_json({"ok": False, "message": "Review queue is unavailable right now."}, status=503)
 
 
 @require_http_methods(["GET", "POST"])
@@ -2232,6 +2299,152 @@ def bookkeeper_audit_log_api_view(request):
         (request.GET.get("sort") or "").strip(),
     )
     return JsonResponse(result)
+
+
+@require_http_methods(["GET"])
+@require_bookkeeper_auth
+def bookkeeper_notifications_api_view(request):
+    from safebooks.services.bookkeeper_notification_service import list_notifications
+
+    try:
+        return _no_store_json(list_notifications(request.bookkeeper_account))
+    except DatabaseError:
+        return _no_store_json({"ok": False, "message": "Notifications are unavailable right now."}, status=503)
+
+
+@require_http_methods(["GET"])
+@require_bookkeeper_auth
+def bookkeeper_notification_stream_api_view(request):
+    from safebooks.services.bookkeeper_notification_service import notification_updates
+
+    if not isinstance(request, ASGIRequest):
+        return _no_store_json({"ok": False, "message": "Streaming requires ASGI."}, status=501)
+
+    bookkeeper_id = request.bookkeeper_account.pk
+    session_key = request.session.session_key
+    starting_proof = request.session.get(SESSION_BOOKKEEPER_AUTH_HASH_KEY)
+    session_store = import_module(settings.SESSION_ENGINE).SessionStore
+
+    async def session_end_reason():
+        # Read the session afresh so a logout in another tab stops this stream.
+        session = session_store(session_key=session_key)
+        account = await BookkeeperAccount.objects.filter(pk=bookkeeper_id).afirst()
+        if _session_timestamp(await session.aget(SESSION_BOOKKEEPER_ID_KEY)) != bookkeeper_id:
+            return await sync_to_async(bookkeeper_session_end_reason)(account, starting_proof)
+        proof = await session.aget(SESSION_BOOKKEEPER_AUTH_HASH_KEY)
+        if (
+            account and account.status == BookkeeperAccount.STATUS_APPROVED and account.email_verified
+            and (not account.two_factor_enabled or account.two_factor_secret)
+            and session_auth_hash_matches(account, proof)
+        ):
+            return None
+        return await sync_to_async(bookkeeper_session_end_reason)(account, proof)
+
+    response = StreamingHttpResponse(
+        notification_updates(bookkeeper_id, session_end_reason), content_type="text/event-stream",
+    )
+    response["Cache-Control"] = "no-store, no-transform"
+    response["X-Accel-Buffering"] = "no"
+    return response
+
+
+@require_POST
+@require_bookkeeper_auth
+def bookkeeper_notifications_read_api_view(request, notification_id=None):
+    from safebooks.services.bookkeeper_notification_service import mark_notifications_read
+
+    try:
+        found = mark_notifications_read(request.bookkeeper_account, notification_id)
+    except DatabaseError:
+        return _no_store_json({"ok": False, "message": "Could not confirm the update. Reopen notifications and check."}, status=503)
+    if not found:
+        return _no_store_json({"ok": False, "message": "Notification not found."}, status=404)
+    return _no_store_json({"ok": True})
+
+
+@require_POST
+@require_bookkeeper_auth
+def bookkeeper_notification_open_view(request, notification_id):
+    from safebooks.services.bookkeeper_notification_service import open_notification
+
+    try:
+        destination = open_notification(request.bookkeeper_account, notification_id)
+    except DatabaseError:
+        return HttpResponse("Could not confirm the notification was read. Go back and try again.", status=503)
+    if destination is None:
+        raise Http404
+    response = HttpResponseRedirect(destination, status=303)
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@require_POST
+@require_bookkeeper_auth
+def bookkeeper_notification_delete_api_view(request, notification_id):
+    from safebooks.services.bookkeeper_notification_service import delete_notification
+
+    try:
+        deleted = delete_notification(request.bookkeeper_account, notification_id)
+    except DatabaseError:
+        return _no_store_json({"ok": False, "message": "Could not confirm deletion."}, status=503)
+    if not deleted:
+        return _no_store_json({"ok": False, "message": "Notification not found."}, status=404)
+    return _no_store_json({"ok": True})
+
+
+@require_http_methods(["GET"])
+@require_admin_auth(refresh_activity=False)
+def admin_notifications_api_view(request):
+    from safebooks.services.admin_notification_service import list_notifications
+
+    try:
+        return _no_store_json(list_notifications(request.admin_account))
+    except DatabaseError:
+        return _no_store_json({"ok": False, "message": "Notifications are unavailable right now."}, status=503)
+
+
+@require_POST
+@require_admin_auth
+def admin_notifications_read_api_view(request, notification_id=None):
+    from safebooks.services.admin_notification_service import mark_notifications_read
+
+    try:
+        found = mark_notifications_read(request.admin_account, notification_id)
+    except DatabaseError:
+        return _no_store_json({"ok": False, "message": "Could not confirm the read status."}, status=503)
+    if not found:
+        return _no_store_json({"ok": False, "message": "Notification not found."}, status=404)
+    return _no_store_json({"ok": True})
+
+
+@require_POST
+@require_admin_auth
+def admin_notification_open_view(request, notification_id):
+    from safebooks.services.admin_notification_service import open_notification
+
+    try:
+        destination = open_notification(request.admin_account, notification_id)
+    except DatabaseError:
+        return HttpResponse("Could not confirm the notification was read. Go back and try again.", status=503)
+    if destination is None:
+        raise Http404
+    response = HttpResponseRedirect(destination, status=303)
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@require_POST
+@require_admin_auth
+def admin_notification_delete_api_view(request, notification_id):
+    from safebooks.services.admin_notification_service import delete_notification
+
+    try:
+        deleted = delete_notification(request.admin_account, notification_id)
+    except DatabaseError:
+        return _no_store_json({"ok": False, "message": "Could not confirm deletion."}, status=503)
+    if not deleted:
+        return _no_store_json({"ok": False, "message": "Notification not found."}, status=404)
+    return _no_store_json({"ok": True})
 
 
 @require_POST

@@ -11,6 +11,7 @@
     const loadTableBody = document.getElementById("adminDashboardLoadTableBody");
     const needsReviewList = document.getElementById("adminDashboardNeedsReviewList");
     const needsReviewCount = document.getElementById("adminDashboardNeedsReviewCount");
+    const reviewSyncStatus = document.getElementById("adminReviewSyncStatus");
     const refreshButton = document.getElementById("adminDashboardRefreshButton");
 
     const statusPending = document.getElementById("adminDashboardStatusPending");
@@ -32,6 +33,11 @@
         loadPage: 1,
         isLoadingSnapshot: false,
     };
+    let reviewMarkup = null;
+    let reviewTimer = null;
+    let reviewRequest = null;
+    let summaryLoading = false;
+    let sessionEnded = false;
 
     const uiToastContainer = document.getElementById("uiToastContainer");
 
@@ -91,11 +97,23 @@
     };
 
     const renderReviewEmpty = () => {
-        needsReviewList.innerHTML = `
+        replaceReviewCards(`
             <div class="admin-empty-state admin-review-empty">
                 No admin review items right now.
             </div>
-        `;
+        `);
+    };
+
+    const replaceReviewCards = (markup) => {
+        if (markup === reviewMarkup) return;
+        const focusedCard = document.activeElement?.dataset.reviewKey;
+        reviewMarkup = markup;
+        needsReviewList.innerHTML = markup;
+        if (focusedCard) {
+            const replacement = Array.from(needsReviewList.querySelectorAll("[data-review-key]"))
+                .find(card => card.dataset.reviewKey === focusedCard);
+            (replacement || refreshButton)?.focus();
+        }
     };
 
     const buildReviewCard = (options) => {
@@ -108,7 +126,7 @@
         const actionLabel = String(config.actionLabel || "Review");
 
         return `
-            <a class="admin-review-card ${className}" href="${escapeHtml(href)}">
+            <a class="admin-review-card ${className}" href="${escapeHtml(href)}" data-review-key="${escapeHtml(config.key)}">
                 <span class="admin-review-icon"><i class="bi ${escapeHtml(iconClass)}"></i></span>
                 <span class="admin-review-copy">
                     <strong>${escapeHtml(title)}</strong>
@@ -126,7 +144,8 @@
         const totalAttention = getNumber(review.total_attention);
 
         if (needsReviewCount) {
-            needsReviewCount.textContent = pluralize(totalAttention, "item");
+            const countLabel = pluralize(totalAttention, "item");
+            if (needsReviewCount.textContent !== countLabel) needsReviewCount.textContent = countLabel;
         }
 
         const cards = [];
@@ -137,6 +156,7 @@
                 ? `Waiting ${pluralize(waitingDays, "day")}`
                 : "New access request";
             cards.push(buildReviewCard({
+                key: `approval-${item.id}`,
                 className: waitingDays >= 7 ? "overdue" : "pending",
                 iconClass: waitingDays >= 7 ? "bi-exclamation-triangle" : "bi-hourglass-split",
                 title: item.full_name || item.email || "Pending bookkeeper",
@@ -150,6 +170,7 @@
             const waitingDays = getNumber(item.waiting_days);
             const clientCount = getNumber(item.client_count);
             cards.push(buildReviewCard({
+                key: `deactivation-${item.id}`,
                 className: "pending",
                 iconClass: "bi-person-dash",
                 title: item.full_name || item.email || "Deactivation request",
@@ -164,7 +185,7 @@
             return;
         }
 
-        needsReviewList.innerHTML = cards.join("");
+        replaceReviewCards(cards.join(""));
     };
 
     const renderLoadSnapshot = (items) => {
@@ -274,7 +295,11 @@
             if (adminDashboardLoadNextPage) adminDashboardLoadNextPage.disabled = true;
             renderEmptyRow("Loading bookkeeper load...");
         } else {
+            if (summaryLoading || sessionEnded) return;
+            summaryLoading = true;
+            stopReviewSync();
             renderEmptyRow("Loading summary...");
+            reviewMarkup = null;
             needsReviewList.innerHTML = '<div class="admin-empty-state admin-review-empty">Loading admin review items...</div>';
         }
 
@@ -288,9 +313,7 @@
             });
 
             if (response.status === 401 || response.status === 403) {
-                showToast("Admin session expired. Please log in again.", "warning");
-                const loginPage = String(urls.loginPage || "/login/");
-                window.location.assign(loginPage);
+                endSession();
                 return;
             }
 
@@ -309,6 +332,7 @@
             if (!isLoadPageOnly) {
                 setCounts(payload);
                 renderNeedsReview(payload);
+                setReviewSyncStatus("");
             }
             renderLoadSnapshot(payload.load_snapshot || []);
             renderLoadPagination(payload.load_snapshot_pagination || payload.pagination || {});
@@ -325,8 +349,82 @@
             }
         } finally {
             state.isLoadingSnapshot = false;
+            if (!isLoadPageOnly) {
+                summaryLoading = false;
+                scheduleReviewSync(6000);
+            }
         }
     };
+
+    function setReviewSyncStatus(message) {
+        if (!reviewSyncStatus) return;
+        if (reviewSyncStatus.textContent !== message) reviewSyncStatus.textContent = message;
+        reviewSyncStatus.hidden = !message;
+    }
+
+    function stopReviewSync() {
+        window.clearTimeout(reviewTimer);
+        reviewTimer = null;
+        reviewRequest?.abort();
+        reviewRequest = null;
+    }
+
+    function endSession() {
+        sessionEnded = true;
+        stopReviewSync();
+        showToast("Admin session expired. Please log in again.", "warning");
+        window.location.assign(String(urls.loginPage || "/login/"));
+    }
+
+    function scheduleReviewSync(delay) {
+        if (!urls.reviewQueueApi || sessionEnded || summaryLoading || document.hidden
+            || reviewTimer !== null || reviewRequest) return;
+        reviewTimer = window.setTimeout(syncReviewQueue, delay);
+    }
+
+    async function syncReviewQueue() {
+        reviewTimer = null;
+        if (sessionEnded || summaryLoading || document.hidden || reviewRequest) return;
+        const controller = new AbortController();
+        reviewRequest = controller;
+        let nextDelay = 6000;
+        try {
+            const response = await fetch(urls.reviewQueueApi, {
+                headers: { Accept: "application/json" },
+                credentials: "same-origin",
+                cache: "no-store",
+                signal: controller.signal,
+            });
+            if (reviewRequest !== controller) return;
+            if (response.status === 401 || response.status === 403) {
+                endSession();
+                return;
+            }
+            const payload = await response.json();
+            if (reviewRequest !== controller) return;
+            if (!response.ok || payload?.ok !== true || !payload.needs_review) {
+                throw new Error("Could not load the review queue.");
+            }
+            renderNeedsReview(payload);
+            setReviewSyncStatus("");
+        } catch {
+            if (reviewRequest !== controller) return;
+            setReviewSyncStatus("Review queue could not update. Retrying shortly.");
+            nextDelay = 30000;
+        } finally {
+            if (reviewRequest === controller) {
+                reviewRequest = null;
+                scheduleReviewSync(nextDelay);
+            }
+        }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) stopReviewSync();
+        else scheduleReviewSync(0);
+    });
+    window.addEventListener("pagehide", stopReviewSync);
+    window.addEventListener("pageshow", () => scheduleReviewSync(0));
 
     if (adminDashboardLoadPreviousPage) {
         adminDashboardLoadPreviousPage.addEventListener("click", () => {

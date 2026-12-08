@@ -70,6 +70,29 @@ def _serialize_deactivation_request(request_obj: BookkeeperDeactivationRequest) 
     }
 
 
+def get_admin_review_queue(*, pending_count=None) -> dict:
+    pending_accounts = BookkeeperAccount.objects.filter(status=BookkeeperAccount.STATUS_PENDING)
+    pending_requests = BookkeeperDeactivationRequest.objects.filter(
+        status=BookkeeperDeactivationRequest.STATUS_PENDING,
+        bookkeeper__status=BookkeeperAccount.STATUS_APPROVED,
+    )
+    if pending_count is None:
+        pending_count = pending_accounts.count()
+    return {
+        "pending_approvals": [
+            _serialize_review_account(account)
+            for account in pending_accounts.order_by("created_at", "id")[:REVIEW_LIST_LIMIT]
+        ],
+        "deactivation_requests": [
+            _serialize_deactivation_request(request_obj)
+            for request_obj in pending_requests.select_related("bookkeeper")
+            .annotate(client_count=Count("bookkeeper__clients", distinct=True))
+            .order_by("-requested_at", "-id")[:REVIEW_LIST_LIMIT]
+        ],
+        "total_attention": pending_count + pending_requests.count(),
+    }
+
+
 def get_admin_dashboard_summary(admin_account, load_page=1, load_page_size=DEFAULT_LOAD_PAGE_SIZE) -> dict:
     now = timezone.now()
     pending_cutoff = now - timedelta(days=1)
@@ -116,26 +139,6 @@ def get_admin_dashboard_summary(admin_account, load_page=1, load_page_size=DEFAU
         "overdue": pending_qs.filter(created_at__lt=week_cutoff).count(),
     }
 
-    pending_review = [
-        _serialize_review_account(account)
-        for account in pending_qs.order_by("created_at", "id")[:REVIEW_LIST_LIMIT]
-    ]
-
-    deactivation_request_qs = (
-        BookkeeperDeactivationRequest.objects
-        .filter(
-            status=BookkeeperDeactivationRequest.STATUS_PENDING,
-            bookkeeper__status=BookkeeperAccount.STATUS_APPROVED,
-        )
-        .select_related("bookkeeper")
-        .annotate(client_count=Count("bookkeeper__clients", distinct=True))
-    )
-    deactivation_request_count = deactivation_request_qs.count()
-    deactivation_requests = [
-        _serialize_deactivation_request(request_obj)
-        for request_obj in deactivation_request_qs.order_by("requested_at", "id")[:REVIEW_LIST_LIMIT]
-    ]
-
     return {
         "ok": True,
         "kpis": {
@@ -156,9 +159,5 @@ def get_admin_dashboard_summary(admin_account, load_page=1, load_page_size=DEFAU
         "load_snapshot_pagination": load_snapshot_pagination,
         "load_pagination": load_snapshot_pagination,
         "pagination": load_snapshot_pagination,
-        "needs_review": {
-            "pending_approvals": pending_review,
-            "deactivation_requests": deactivation_requests,
-            "total_attention": pending_count + deactivation_request_count,
-        },
+        "needs_review": get_admin_review_queue(pending_count=pending_count),
     }

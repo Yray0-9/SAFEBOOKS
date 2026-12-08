@@ -7,11 +7,8 @@ __pycache__/
 db.sqlite3
 /media
 
-# Archived local database backups contain private account and financial data.
-/cleanup_archive/**/backups/*.bak
-# Keep these database exports local; unrelated JSON files remain trackable.
-/cleanup_archive/non_runtime_20260427_034851/backups/safebooks_data_20260425.json
-/cleanup_archive/non_runtime_20260427_034851/backups/sqlite_dump_20260425.json
+# Archived database backups and their reports stay local.
+/cleanup_archive/**/backups/
 /cleanup_archive/non_runtime_20260427_034851/datadump.json
 
 # Virtual environment
@@ -24,7 +21,6 @@ env/
 # Environment variables
 .env
 .env.*
-!.env.example
 /staticfiles/
 /DEPLOYMENT.md
 /USABILITY_DEPLOYMENT.md

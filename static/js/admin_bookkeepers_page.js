@@ -10,6 +10,7 @@
     const bookkeepersClientFilters = Array.from(document.querySelectorAll("[data-bookkeeper-clients]"));
     const bookkeepersCountTag = document.getElementById("bookkeepersCountTag");
     const bookkeepersRefreshButton = document.getElementById("bookkeepersRefreshButton");
+    const bookkeepersSyncStatus = document.getElementById("bookkeepersSyncStatus");
 
     const bookkeepersTotalCount = document.getElementById("bookkeepersTotalCount");
     const bookkeepersActiveCount = document.getElementById("bookkeepersActiveCount");
@@ -331,8 +332,8 @@
             .join("");
     };
 
-    const buildBookkeepersUrl = () => {
-        const baseUrl = String(urls.bookkeepersApi || "");
+    const buildBookkeepersUrl = (background) => {
+        const baseUrl = String((background ? urls.bookkeepersSyncApi : urls.bookkeepersApi) || "");
         if (!baseUrl) {
             return "";
         }
@@ -383,14 +384,46 @@
         return `${normalizedBase}${requestId}/decline/`;
     };
 
-    const fetchBookkeepers = async () => {
-        const url = buildBookkeepersUrl();
+    let directoryRequest = null;
+    let syncTimer = null;
+    let lastSnapshot = "";
+    let sessionEnded = false;
+
+    const canSyncDirectory = () => !document.hidden && !sessionEnded && !searchDebounceId
+        && !pendingAction && !deactivationRequestModal?.classList.contains("show")
+        && !bookkeeperActionModal?.classList.contains("show");
+
+    const scheduleDirectorySync = (delay = 6000) => {
+        window.clearTimeout(syncTimer);
+        if (!urls.bookkeepersSyncApi || document.hidden || sessionEnded || directoryRequest) return;
+        syncTimer = window.setTimeout(() => {
+            if (canSyncDirectory()) fetchBookkeepers(true);
+            else scheduleDirectorySync();
+        }, delay);
+    };
+
+    const setDirectorySyncStatus = (message) => {
+        if (!bookkeepersSyncStatus) return;
+        if (bookkeepersSyncStatus.textContent !== message) bookkeepersSyncStatus.textContent = message;
+        bookkeepersSyncStatus.hidden = !message;
+    };
+
+    const fetchBookkeepers = async (background = false) => {
+        const url = buildBookkeepersUrl(background);
         if (!url) {
             renderEmptyRow("Bookkeepers API is not configured.");
             return;
         }
 
-        renderEmptyRow("Loading bookkeepers...");
+        window.clearTimeout(syncTimer);
+        directoryRequest?.abort();
+        const controller = new AbortController();
+        directoryRequest = controller;
+        let nextDelay = 6000;
+        if (!background) {
+            lastSnapshot = "";
+            renderEmptyRow("Loading bookkeepers...");
+        }
 
         try {
             const response = await fetch(url, {
@@ -399,9 +432,13 @@
                     Accept: "application/json",
                 },
                 credentials: "same-origin",
+                cache: "no-store",
+                signal: controller.signal,
             });
 
+            if (directoryRequest !== controller) return;
             if (response.status === 401 || response.status === 403) {
+                sessionEnded = true;
                 showToast("Admin session expired. Please log in again.", "warning");
                 const loginPage = String(urls.loginPage || "/login/");
                 window.location.assign(loginPage);
@@ -412,17 +449,41 @@
                 ? await shared.parseJsonSafe(response)
                 : await response.json();
 
+            if (directoryRequest !== controller || (background && !canSyncDirectory())) return;
             if (!response.ok || !payload || !payload.ok) {
-                renderEmptyRow(payload && payload.message ? payload.message : "Unable to load bookkeepers.");
-                return;
+                throw new Error(payload?.message || "Unable to load bookkeepers.");
             }
 
+            setDirectorySyncStatus("");
+            const snapshot = JSON.stringify([payload.bookkeepers, payload.counts, payload.client_summary, payload.pagination]);
+            if (snapshot === lastSnapshot) return;
+            lastSnapshot = snapshot;
             bookkeepersCache = Array.isArray(payload.bookkeepers) ? payload.bookkeepers : [];
+            const focus = background && bookkeepersTableBody.contains(document.activeElement)
+                ? document.activeElement.dataset
+                : null;
             renderBookkeepers(bookkeepersCache);
             setCounts(payload.counts || {}, payload.client_summary || {});
             renderPagination(payload.pagination || {});
+            if (focus) {
+                const rowButtons = Array.from(bookkeepersTableBody.querySelectorAll("button[data-action]:enabled"))
+                    .filter(button => button.dataset.bookkeeperId === focus.bookkeeperId);
+                const preferred = rowButtons.find(button => button.dataset.action === focus.action);
+                (preferred || rowButtons[0] || bookkeepersSearchInput).focus({ preventScroll: true });
+            }
         } catch (error) {
-            renderEmptyRow("Unable to load bookkeepers right now.");
+            if (directoryRequest !== controller) return;
+            if (background) {
+                setDirectorySyncStatus("Directory updates are temporarily unavailable. Retrying shortly.");
+                nextDelay = 30000;
+            } else {
+                renderEmptyRow(error.message || "Unable to load bookkeepers right now.");
+            }
+        } finally {
+            if (directoryRequest === controller) {
+                directoryRequest = null;
+                scheduleDirectorySync(nextDelay);
+            }
         }
     };
 
@@ -503,6 +564,7 @@
             window.clearTimeout(searchDebounceId);
         }
         searchDebounceId = window.setTimeout(() => {
+            searchDebounceId = null;
             state.search = bookkeepersSearchInput.value.trim();
             state.page = 1;
             fetchBookkeepers();
@@ -864,5 +926,11 @@
 
     setActiveStatusFilter("all");
     setActiveClientFilter("");
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) window.clearTimeout(syncTimer);
+        else scheduleDirectorySync(0);
+    });
+    window.addEventListener("pagehide", () => window.clearTimeout(syncTimer));
+    window.addEventListener("pageshow", () => scheduleDirectorySync(0));
     fetchBookkeepers();
 })();
