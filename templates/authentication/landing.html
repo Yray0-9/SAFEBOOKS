@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="{% static 'css/style.css' %}?v=landing-record-status">
     <link rel="stylesheet" href="{% static 'css/animations.css' %}">
     <link rel="stylesheet" href="{% static 'css/skeleton.css' %}">
+    <link rel="stylesheet" href="{% static 'css/landing-sections.css' %}">
 </head>
 <body class="skeleton-active">
     <div class="skeleton-overlay landing-skeleton" id="pageSkeleton" aria-hidden="true">
@@ -123,6 +124,7 @@
                 </button>
                 <div class="collapse navbar-collapse" id="mainNav">
                     <ul class="navbar-nav ms-auto align-items-lg-center gap-lg-2">
+                        <li class="nav-item"><a class="nav-link" href="#overview">About</a></li>
                         <li class="nav-item"><a class="nav-link" href="#features">Features</a></li>
                         <li class="nav-item"><a class="nav-link" href="#about">How It Works</a></li>
                         <li class="nav-item"><a class="nav-link" href="#faq">FAQ</a></li>
@@ -213,6 +215,43 @@
             </div>
         </section>
 
+        <section id="overview" class="section-spacing" aria-labelledby="overview-heading">
+            <div class="container">
+                <div class="row align-items-center g-4 g-lg-5">
+                    <div class="col-lg-6">
+                        <div class="section-heading mb-0 scroll-reveal">
+                            <h2 id="overview-heading">About SafeBooks</h2>
+                            <p>SafeBooks is a web-based bookkeeping system that keeps client profiles, financial entries, and reports together. Its purpose is to help bookkeepers track recorded activity, see what needs follow-up, and prepare reports from saved transactions.</p>
+                            <h3 class="h5 mt-4">Why it was built</h3>
+                            <p class="mb-0">When client files, transactions, and worksheets are kept separately, checking which periods have entries takes extra work. SafeBooks connects those records so bookkeepers can spot gaps, review trends, and see forecasts when enough history is available.</p>
+                        </div>
+                    </div>
+                    <div class="col-lg-6">
+                        <div class="feature-card scroll-reveal">
+                            <h3>Who it’s for</h3>
+                            <ul class="list-unstyled mb-0">
+                                <li class="d-flex align-items-start gap-3 py-3">
+                                    <span class="feature-icon overview-role-icon flex-shrink-0 mb-0" aria-hidden="true"><i class="bi bi-journal-text"></i></span>
+                                    <div>
+                                        <h4 class="h6 mb-1">Bookkeepers</h4>
+                                        <p class="mb-0">Manage their own clients, record transactions, and prepare financial reports.</p>
+                                    </div>
+                                </li>
+                                <li class="d-flex align-items-start gap-3 border-top py-3">
+                                    <span class="feature-icon overview-role-icon flex-shrink-0 mb-0" aria-hidden="true"><i class="bi bi-person-check"></i></span>
+                                    <div>
+                                        <h4 class="h6 mb-1">Administrators</h4>
+                                        <p class="mb-0">Review bookkeeper applications and monitor system activity through the audit trail.</p>
+                                    </div>
+                                </li>
+                            </ul>
+                            <p class="border-top pt-3 mb-0">Clients benefit from organized records and reports they can review with their bookkeeper.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <section id="features" class="section-spacing">
             <div class="container">
                 <div class="section-heading text-center scroll-reveal">
@@ -221,44 +260,44 @@
                 <div class="row g-4">
                     <div class="col-md-6 col-lg-4">
                         <article class="feature-card card-interactive scroll-reveal">
-                            <span class="feature-icon"><i class="bi bi-people"></i></span>
-                            <h3>Centralized Client Management</h3>
-                            <p>Organize every client profile and financial file in one secure place.</p>
+                            <span class="feature-icon" aria-hidden="true"><i class="bi bi-people"></i></span>
+                            <h3>Client Management</h3>
+                            <p>Manage client profiles and find clients by name, trade name, or TIN.</p>
                         </article>
                     </div>
                     <div class="col-md-6 col-lg-4">
                         <article class="feature-card card-interactive scroll-reveal">
-                            <span class="feature-icon"><i class="bi bi-search"></i></span>
-                            <h3>Client Search</h3>
-                            <p>Find clients by name, trade name, or TIN.</p>
+                            <span class="feature-icon" aria-hidden="true"><i class="bi bi-journal-text"></i></span>
+                            <h3>Financial Records</h3>
+                            <p>Record sales, expenses, and tax entries, and review each client’s records by period.</p>
                         </article>
                     </div>
                     <div class="col-md-6 col-lg-4">
                         <article class="feature-card card-interactive scroll-reveal">
-                            <span class="feature-icon"><i class="bi bi-graph-up-arrow"></i></span>
-                            <h3>Financial Analytics</h3>
-                            <p>Track trends and evaluate performance using clear visual summaries.</p>
+                            <span class="feature-icon" aria-hidden="true"><i class="bi bi-graph-up-arrow"></i></span>
+                            <h3>Analytics &amp; Forecasting</h3>
+                            <p>Review financial trends and forecast sales, expenses, and tax when records cover enough consecutive periods.</p>
                         </article>
                     </div>
                     <div class="col-md-6 col-lg-4">
                         <article class="feature-card card-interactive scroll-reveal">
-                            <span class="feature-icon"><i class="bi bi-bar-chart-steps"></i></span>
-                            <h3>Predictive Forecasting</h3>
-                            <p>Project sales, expenses, and tax when enough consecutive records are available.</p>
+                            <span class="feature-icon" aria-hidden="true"><i class="bi bi-printer"></i></span>
+                            <h3>Reports &amp; Worksheets</h3>
+                            <p>Preview and print financial summaries, record status reports, and client worksheets.</p>
                         </article>
                     </div>
                     <div class="col-md-6 col-lg-4">
                         <article class="feature-card card-interactive scroll-reveal">
-                            <span class="feature-icon"><i class="bi bi-printer"></i></span>
-                            <h3>Printable Reports</h3>
-                            <p>Print financial summaries, record status reports, or detailed client worksheets.</p>
+                            <span class="feature-icon" aria-hidden="true"><i class="bi bi-bell"></i></span>
+                            <h3>Notifications &amp; Audit Trail</h3>
+                            <p>See relevant updates in the workspace and review key account and record activity in the audit log.</p>
                         </article>
                     </div>
                     <div class="col-md-6 col-lg-4">
                         <article class="feature-card card-interactive scroll-reveal">
-                            <span class="feature-icon"><i class="bi bi-lock"></i></span>
-                            <h3>Secure Access</h3>
-                            <p>Protect sensitive financial information with controlled user access.</p>
+                            <span class="feature-icon" aria-hidden="true"><i class="bi bi-person-check"></i></span>
+                            <h3>Account Access &amp; Approvals</h3>
+                            <p>Bookkeepers verify their email. Administrators review applications and manage workspace access.</p>
                         </article>
                     </div>
                 </div>
@@ -269,9 +308,10 @@
             <div class="container">
                 <div class="section-heading text-center scroll-reveal">
                     <h2>How It Works</h2>
+                    <p>Follow a client record from initial setup to a printable report.</p>
                 </div>
                 <div class="row g-4">
-                    <div class="col-lg-4">
+                    <div class="col-md-4">
                         <article class="step-card step-card-interactive scroll-reveal">
                             <span class="step-number">1</span>
                             <span class="step-icon"><i class="bi bi-person-plus"></i></span>
@@ -279,7 +319,7 @@
                             <p>Register client profiles, tax identifiers, and core business details.</p>
                         </article>
                     </div>
-                    <div class="col-lg-4">
+                    <div class="col-md-4">
                         <article class="step-card step-card-interactive scroll-reveal">
                             <span class="step-number">2</span>
                             <span class="step-icon"><i class="bi bi-journal-text"></i></span>
@@ -287,13 +327,48 @@
                             <p>Record sales, expenses, and tax entries for the periods they cover.</p>
                         </article>
                     </div>
-                    <div class="col-lg-4">
+                    <div class="col-md-4">
                         <article class="step-card step-card-interactive scroll-reveal">
                             <span class="step-number">3</span>
                             <span class="step-icon"><i class="bi bi-pie-chart"></i></span>
                             <h3>View Insights and Reports</h3>
                             <p>Check which records need follow-up and generate reports for review.</p>
                         </article>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="screenshots" class="section-spacing" aria-labelledby="screenshots-heading">
+            <div class="container">
+                <div class="section-heading text-center scroll-reveal">
+                    <h2 id="screenshots-heading">Inside SafeBooks</h2>
+                    <p>Actual screens from the Bookkeeper and Admin workspaces, shown with sample data. Select either screenshot to see it at full size.</p>
+                </div>
+                <div class="row g-4 justify-content-center">
+                    <div class="col-md-6 col-xl-5">
+                        <figure class="feature-card card-interactive scroll-reveal mb-0">
+                            {% static 'images/landing/financial-records.webp' as records_screenshot %}
+                            <a href="{{ records_screenshot }}" class="d-block rounded-3" aria-label="Open the full-size Financial Records screenshot" data-no-skeleton>
+                                <img src="{{ records_screenshot }}" class="img-fluid w-100 border rounded-3" width="1437" height="954" loading="lazy" alt="Client ledger with year and period filters, saved entries, and report controls.">
+                            </a>
+                            <figcaption class="pt-3">
+                                <h3>Financial Records</h3>
+                                <p class="mb-0">Bookkeepers can review a client's entries by period and open their worksheet.</p>
+                            </figcaption>
+                        </figure>
+                    </div>
+                    <div class="col-md-6 col-xl-5">
+                        <figure class="feature-card card-interactive scroll-reveal mb-0">
+                            {% static 'images/landing/approvals.webp' as approvals_screenshot %}
+                            <a href="{{ approvals_screenshot }}" class="d-block rounded-3" aria-label="Open the full-size Bookkeeper Approvals screenshot" data-no-skeleton>
+                                <img src="{{ approvals_screenshot }}" class="img-fluid w-100 border rounded-3" width="1437" height="954" loading="lazy" alt="Admin approval queue with bookkeeper applications, status filters, and an approval summary.">
+                            </a>
+                            <figcaption class="pt-3">
+                                <h3>Bookkeeper Approvals</h3>
+                                <p class="mb-0">Administrators can review applications and see which requests are pending.</p>
+                            </figcaption>
+                        </figure>
                     </div>
                 </div>
             </div>
@@ -339,7 +414,7 @@
                             </div>
                             
                             <!-- FAQ Item 3 -->
-                            <div class="accordion-item border-0">
+                            <div class="accordion-item faq-item">
                                 <h2 class="accordion-header" id="faqHeadingThree">
                                     <button class="accordion-button collapsed faq-button" type="button" data-bs-toggle="collapse" data-bs-target="#faqCollapseThree" aria-expanded="false" aria-controls="faqCollapseThree">
                                         Which reports can I print?
@@ -351,8 +426,56 @@
                                     </div>
                                 </div>
                             </div>
+                            <div class="accordion-item border-0">
+                                <h2 class="accordion-header" id="faqHeadingRequirements">
+                                    <button class="accordion-button collapsed faq-button" type="button" data-bs-toggle="collapse" data-bs-target="#faqCollapseRequirements" aria-expanded="false" aria-controls="faqCollapseRequirements">
+                                        What do I need to use SafeBooks?
+                                    </button>
+                                </h2>
+                                <div id="faqCollapseRequirements" class="accordion-collapse collapse" aria-labelledby="faqHeadingRequirements" data-bs-parent="#faqAccordion">
+                                    <div class="accordion-body faq-body">
+                                        Open SafeBooks in an up-to-date browser with JavaScript and cookies enabled. You’ll need an internet connection and access to your email for account verification and password recovery.
+                                    </div>
+                                </div>
+                            </div>
                             
                         </div>
+                        <p class="text-center mt-4 mb-0">
+                            <a class="fw-semibold" href="{% static 'docs/safebooks-user-manual.pdf' %}?v=undated-cover" target="_blank" rel="noopener" data-no-skeleton>Open the User Manual (PDF)<i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i><span class="visually-hidden"> (opens in a new tab)</span></a>
+                            for step-by-step instructions and troubleshooting.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="team" class="section-spacing" aria-labelledby="team-heading">
+            <div class="container">
+                <div class="section-heading text-center scroll-reveal">
+                    <h2 id="team-heading">Meet the SafeBooks Team</h2>
+                    <p>Institute of Computing, Davao del Norte State College</p>
+                </div>
+                <div class="row g-4 justify-content-center">
+                    <div class="col-md-4">
+                        <article class="feature-card card-interactive scroll-reveal text-center">
+                            <img src="{% static 'images/landing/team/jose-agbas.webp' %}" alt="" width="112" height="112" loading="lazy" class="d-block mx-auto mb-3 rounded-circle border object-fit-cover">
+                            <h3>Jose Niño A. Agbas</h3>
+                            <p class="mb-0">Systems Analyst</p>
+                        </article>
+                    </div>
+                    <div class="col-md-4">
+                        <article class="feature-card card-interactive scroll-reveal text-center">
+                            <img src="{% static 'images/landing/team/romulo-magos.webp' %}" alt="" width="112" height="112" loading="lazy" class="d-block mx-auto mb-3 rounded-circle border object-fit-cover">
+                            <h3>Romulo Y. Magos Jr.</h3>
+                            <p class="mb-0">Programmer / Developer</p>
+                        </article>
+                    </div>
+                    <div class="col-md-4">
+                        <article class="feature-card card-interactive scroll-reveal text-center">
+                            <img src="{% static 'images/landing/team/jandrie-daro.webp' %}" alt="" width="112" height="112" loading="lazy" class="d-block mx-auto mb-3 rounded-circle border object-fit-cover">
+                            <h3>Jandrie P. Daro</h3>
+                            <p class="mb-0">Documentarian</p>
+                        </article>
                     </div>
                 </div>
             </div>
@@ -377,9 +500,10 @@
                         <span>Prepared in cooperation with the <strong>Bookkeepers Guild of Panabo City Inc</strong></span>
                     </p>
                 </div>
-                <div class="col-md-5 footer-links-wrap">
+                <div class="col-md-5 footer-links-wrap flex-wrap justify-content-start justify-content-md-end">
                     <a href="{% url 'login' %}">Login</a>
                     <a href="#about">How It Works</a>
+                    <a href="#screenshots">Screenshots</a>
                 </div>
             </div>
             <div class="footer-bottom">
@@ -405,6 +529,13 @@
         });
 
         const navbar = document.getElementById("mainNavbar");
+        const navbarMenu = document.getElementById("mainNav");
+        navbarMenu.addEventListener("click", (event) => {
+            if (event.target.closest('a[href^="#"]') && navbarMenu.classList.contains("show")) {
+                window.bootstrap?.Collapse.getOrCreateInstance(navbarMenu, { toggle: false }).hide();
+            }
+        });
+
         const syncNavbarState = () => {
             if (window.scrollY > 12) {
                 navbar.classList.add("is-scrolled");
