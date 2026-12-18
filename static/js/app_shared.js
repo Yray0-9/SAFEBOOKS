@@ -116,6 +116,93 @@
             .replace(/'/g, "&#39;");
     };
 
+    const toastQueues = new WeakMap();
+
+    const createToastQueue = (container) => {
+        const waiting = [];
+        const visible = [];
+        const limit = 4;
+        const fitsViewport = () =>
+            container.getBoundingClientRect().bottom <= (window.visualViewport?.height ?? window.innerHeight);
+
+        const hide = (entry) => {
+            window.clearTimeout(entry.timer);
+            entry.timer = null;
+            entry.remaining = Math.max(0, entry.remaining - (performance.now() - entry.shownAt));
+            entry.onHide?.();
+            entry.element.remove();
+        };
+
+        const remove = (entry) => {
+            const visibleIndex = visible.indexOf(entry);
+            if (visibleIndex !== -1) {
+                visible.splice(visibleIndex, 1);
+                hide(entry);
+            } else {
+                const waitingIndex = waiting.indexOf(entry);
+                if (waitingIndex === -1) return;
+                waiting.splice(waitingIndex, 1);
+            }
+            refresh();
+        };
+
+        const refresh = () => {
+            if (document.hidden) return;
+
+            // A shorter viewport puts the newest visible notices back at the front of the queue.
+            while (visible.length > 1 && !fitsViewport()) {
+                const entry = visible.pop();
+                hide(entry);
+                waiting.unshift(entry);
+            }
+
+            while (waiting.length && visible.length < limit) {
+                const entry = waiting[0];
+                const element = entry.element;
+                // Measure the complete card, including wrapped text, before showing it.
+                element.style.visibility = "hidden";
+                element.classList.add("show");
+                container.appendChild(element);
+                if (visible.length && !fitsViewport()) {
+                    element.remove();
+                    break;
+                }
+
+                waiting.shift();
+                visible.push(entry);
+                element.style.setProperty("--safebooks-toast-duration", `${entry.delay}ms`);
+                element.style.setProperty("--safebooks-toast-progress-delay", `${entry.remaining - entry.delay}ms`);
+                element.style.visibility = "";
+                entry.shownAt = performance.now();
+                entry.timer = window.setTimeout(() => {
+                    remove(entry);
+                    entry.onExpire();
+                }, entry.remaining);
+            }
+        };
+
+        window.addEventListener("resize", refresh);
+        window.visualViewport?.addEventListener("resize", refresh);
+        document.addEventListener("visibilitychange", refresh);
+        if (typeof ResizeObserver === "function") new ResizeObserver(refresh).observe(container);
+
+        return (element, { delay, onExpire, onHide }) => {
+            const entry = { element, delay, remaining: delay, onExpire, onHide, timer: null, shownAt: null };
+            waiting.push(entry);
+            refresh();
+            return () => remove(entry);
+        };
+    };
+
+    const queueToast = (container, element, options) => {
+        let enqueue = toastQueues.get(container);
+        if (!enqueue) {
+            enqueue = createToastQueue(container);
+            toastQueues.set(container, enqueue);
+        }
+        return enqueue(element, options);
+    };
+
     const activeToasts = new WeakMap();
     const showToast = (toastContainer, message, variantClass = "", options = {}) => {
         if (!toastContainer) {
@@ -134,37 +221,15 @@
         const delay = Number.isFinite(options.delay) ? options.delay : 2800;
         const toastElement = document.createElement("div");
         toastElement.className = `toast safebooks-toast ${variantClass}`.trim();
-        if (toastElement.style && typeof toastElement.style.setProperty === "function") {
-            toastElement.style.setProperty("--safebooks-toast-duration", `${delay}ms`);
-        }
         toastElement.setAttribute("role", "status");
         toastElement.setAttribute("aria-live", "polite");
         toastElement.setAttribute("aria-atomic", "true");
         toastElement.innerHTML = `<div class="toast-body">${escapeHtml(text)}</div>`;
         notifications.set(key, toastElement);
-        const removeToast = () => {
-            notifications.delete(key);
-            toastElement.remove();
-        };
-        toastContainer.appendChild(toastElement);
-
-        if (window.bootstrap && window.bootstrap.Toast) {
-            toastElement.addEventListener("hidden.bs.toast", () => {
-                removeToast();
-                toastInstance.dispose();
-            });
-
-            const toastInstance = new window.bootstrap.Toast(toastElement, {
-                delay,
-                autohide: true,
-            });
-            toastInstance.show();
-            return;
-        }
-
-        // Bootstrap's CSS hides .toast without .show, even if its JS failed.
-        toastElement.classList.add("show");
-        window.setTimeout(removeToast, delay);
+        queueToast(toastContainer, toastElement, {
+            delay,
+            onExpire: () => notifications.delete(key),
+        });
     };
 
     const confirmLogout = async (options) => {
@@ -535,6 +600,7 @@
         getCookieValue,
         hydrateHeaderUser,
         showToast,
+        queueToast,
         logoutCurrentUser,
         applyStoredTheme,
         setThemePreference,

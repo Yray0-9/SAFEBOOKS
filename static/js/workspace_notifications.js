@@ -143,17 +143,14 @@
     }
 
     function dismissUndo(entry) {
-        window.clearTimeout(entry.timer);
-        if (entry.toast.contains(document.activeElement)) toggle.focus();
-        entry.toast.remove();
+        entry.cancelToast?.();
     }
 
     function scheduleDelete(notice, focusUndo) {
         if (sessionEnded || pendingDeletes.has(notice.id)) return;
         const toast = undoTemplate.content.firstElementChild.cloneNode(true);
         const undo = toast.querySelector("button");
-        toast.style.setProperty("--safebooks-toast-duration", `${undoDelay}ms`);
-        const entry = { notice, toast, timer: null, submitted: false };
+        const entry = { notice, submitted: false, cancelToast: null };
         undo.addEventListener("click", (event) => {
             event.stopPropagation();
             if (entry.submitted || sessionEnded) return;
@@ -161,11 +158,16 @@
             pendingDeletes.delete(notice.id);
             renderVisibleInbox();
         });
-        entry.timer = window.setTimeout(() => commitDelete(entry), undoDelay);
         pendingDeletes.set(notice.id, entry);
         renderVisibleInbox();
-        toastContainer.appendChild(toast);
-        if (focusUndo) undo.focus({ preventScroll: true });
+        entry.cancelToast = window.SafeBooksShared.queueToast(toastContainer, toast, {
+            delay: undoDelay,
+            onExpire: () => commitDelete(entry),
+            onHide: () => {
+                if (toast.contains(document.activeElement)) toggle.focus();
+            },
+        });
+        if (focusUndo && toast.isConnected) undo.focus({ preventScroll: true });
     }
 
     async function commitDelete(entry, keepalive = false) {
