@@ -4205,14 +4205,7 @@ select.financial-form-input {
     max-width: 100%;
     pointer-events: none;
     padding: 1rem 1.25rem 1.65rem !important;
-    max-height: calc(100vh - 1rem);
-    max-height: calc(100dvh - 1rem);
-    overflow-y: auto;
-    overflow-x: hidden;
-    overscroll-behavior: contain;
 }
-
-.safebooks-toast-container:not(:empty) { pointer-events: auto; }
 
 .safebooks-toast {
     position: relative;
@@ -4232,6 +4225,10 @@ select.financial-form-input {
     animation: safebooks-toast-enter 180ms ease-out;
 }
 
+.safebooks-toast-container .safebooks-toast {
+    pointer-events: none;
+}
+
 .safebooks-toast::after {
     content: "";
     position: absolute;
@@ -4243,6 +4240,7 @@ select.financial-form-input {
     opacity: 0.82;
     transform-origin: left center;
     animation: safebooks-toast-progress var(--safebooks-toast-duration, 2800ms) linear forwards;
+    animation-delay: var(--safebooks-toast-progress-delay, 0ms);
     pointer-events: none;
 }
 
@@ -4759,15 +4757,6 @@ body.dashboard-page.admin-console .dashboard-page-subtitle,
 body.dashboard-page.admin-console .dashboard-section-hint,
 body.dashboard-page.admin-console .dashboard-panel-hint {
     color: #6077a3;
-}
-
-body.dashboard-page.admin-console .admin-eyebrow {
-    margin: 0 0 0.25rem;
-    font-size: 0.78rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: #6a83ad;
-    font-weight: 800;
 }
 
 body.dashboard-page.admin-console .admin-utility-strip {
@@ -7603,10 +7592,6 @@ body.theme-dark.dashboard-page.admin-console .dashboard-panel-hint {
     color: #9eb0d3;
 }
 
-body.theme-dark.dashboard-page.admin-console .admin-eyebrow {
-    color: #9eb0d3;
-}
-
 body.theme-dark.dashboard-page.admin-console .admin-utility-chip {
     background: #122038;
     border-color: #2b3c5a;
@@ -7897,10 +7882,6 @@ body.theme-dark.dashboard-page.admin-console .dashboard-page-title {
 body.theme-dark.dashboard-page.admin-console .dashboard-page-subtitle,
 body.theme-dark.dashboard-page.admin-console .dashboard-section-hint,
 body.theme-dark.dashboard-page.admin-console .dashboard-panel-hint {
-    color: #9eb0d3;
-}
-
-body.theme-dark.dashboard-page.admin-console .admin-eyebrow {
     color: #9eb0d3;
 }
 

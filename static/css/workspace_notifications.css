@@ -135,6 +135,8 @@
 }
 
 .workspace-notification-undo-button {
+    pointer-events: auto;
+    flex-shrink: 0;
     --bs-btn-color: #174a9e;
     --bs-btn-border-color: #b9cdf2;
     --bs-btn-hover-color: #123b81;
