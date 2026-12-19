@@ -9,6 +9,7 @@ class BookkeeperAccount(models.Model):
     STATUS_APPROVED = "approved"
     STATUS_REJECTED = "rejected"
     STATUS_SUSPENDED = "suspended"
+    PROOF_SUBMISSION_STATUSES = (STATUS_PENDING, STATUS_REJECTED)
 
     STATUS_CHOICES = [
         (STATUS_PENDING, "Pending"),

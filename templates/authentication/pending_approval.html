@@ -57,9 +57,9 @@
                 <section class="col-lg-6 auth-side">
                     <div class="auth-side-inner animate-fade-in">
                         <a href="{% url 'home' %}" class="auth-brand">SafeBooks</a>
-                        <p class="auth-eyebrow">Account Under Review</p>
-                        <h1 class="auth-heading">Approval In Progress</h1>
-                        <p class="auth-tagline">Your account is pending admin approval before you can access the workspace.</p>
+                        <p class="auth-eyebrow">{% if approval_rejected %}Account Verification{% else %}Account Under Review{% endif %}</p>
+                        <h1 class="auth-heading">{% if approval_rejected %}Submit Updated Proof{% else %}Approval In Progress{% endif %}</h1>
+                        <p class="auth-tagline">{% if approval_rejected %}Submit updated bookkeeping evidence for another admin review.{% else %}Your account is pending admin approval before you can access the workspace.{% endif %}</p>
 
                         <div class="auth-feature-stack">
                             <article class="auth-feature-pill">
@@ -77,18 +77,25 @@
                 <section class="col-lg-6 auth-panel">
                     <div class="auth-form-wrap">
                         <article class="auth-card slide-in-card">
-                            <h2 class="auth-card-title">Approval Pending</h2>
-                            <p class="auth-card-subtitle">Thanks, {{ current_user_name|default:"Bookkeeper" }}. Your account was created successfully.</p>
+                            <h2 class="auth-card-title">{% if approval_rejected %}Verification Required{% else %}Approval Pending{% endif %}</h2>
+                            <p class="auth-card-subtitle">{% if approval_rejected %}{{ current_user_name|default:"Bookkeeper" }}, you can submit new evidence for review.{% else %}Thanks, {{ current_user_name|default:"Bookkeeper" }}. Your account was created successfully.{% endif %}</p>
 
+                            {% if approval_rejected %}
+                            <div class="alert alert-warning mt-3" role="status">
+                                <strong>Status:</strong> Rejected. Submit updated proof to request another review.
+                                {% if rejection_reason %}<p class="mb-0 mt-2"><strong>Reason:</strong> {{ rejection_reason }}</p>{% endif %}
+                            </div>
+                            {% else %}
                             <div class="alert alert-info mt-3" role="status">
                                 <strong>Status:</strong> Pending admin approval. You will get access as soon as your account is approved.
                             </div>
+                            {% endif %}
 
-                            <form id="verificationProofForm" class="verification-proof" aria-labelledby="verificationProofHeading" action="{% url 'api_bookkeeper_proof' %}" method="post" enctype="multipart/form-data">
+                            <form id="verificationProofForm" class="verification-proof" aria-labelledby="verificationProofHeading" action="{% url 'api_bookkeeper_proof' %}" method="post" enctype="multipart/form-data" {% if approval_rejected %}data-resubmission="true"{% endif %}>
                                 {% csrf_token %}
                                 <div class="verification-proof-heading">
                                     <h3 id="verificationProofHeading">Proof of bookkeeping</h3>
-                                    <span id="verificationProofStatus" class="verification-proof-status">{% if verification_proof %}Submitted{% else %}Not submitted{% endif %}</span>
+                                    <span id="verificationProofStatus" class="verification-proof-status">{% if approval_rejected %}New proof required{% elif verification_proof %}Submitted{% else %}Not submitted{% endif %}</span>
                                 </div>
                                 <p class="verification-proof-copy">Business permit, TESDA certificate, or another document showing your bookkeeping qualifications or experience.</p>
                                 <div class="mb-3">
@@ -113,7 +120,7 @@
                                     <button type="submit" id="verificationSubmitProof" class="btn auth-submit-btn" aria-describedby="verificationSubmissionNotice" disabled>Submit proof</button>
                                     <button type="button" id="verificationClearSelection" class="btn verification-clear-selection" hidden>Clear selection</button>
                                 </div>
-                                <p id="verificationSubmissionNotice" class="verification-file-hint" role="status">{% if verification_proof %}Your proof is awaiting admin review. A new submission replaces it.{% else %}No document has been uploaded.{% endif %}</p>
+                                <p id="verificationSubmissionNotice" class="verification-file-hint" role="status">{% if approval_rejected %}Choose a new document to submit your request again.{% elif verification_proof %}Your proof is awaiting admin review. A new submission replaces it.{% else %}No document has been uploaded.{% endif %}</p>
                                 <a id="verificationSavedDocument" class="d-inline-block mt-2" download data-no-skeleton {% if verification_proof %}href="{{ verification_proof.download_url }}"{% else %}hidden{% endif %}>Download submitted proof</a>
                             </form>
                             {{ verification_proof|json_script:"verificationSavedProof" }}
@@ -137,7 +144,7 @@
     </main>
     <script src="{% static 'js/skeleton.js' %}"></script>
     <script src="{% static 'js/app_shared.js' %}"></script>
-    <script src="{% static 'js/bookkeeper_verification_ui.js' %}?v=20261031-submit"></script>
+    <script src="{% static 'js/bookkeeper_verification_ui.js' %}?v=proof-resubmission"></script>
     <script>
         (() => {
             const logoutActions = Array.from(document.querySelectorAll("[data-pending-logout]"));

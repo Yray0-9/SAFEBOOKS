@@ -59,6 +59,13 @@ class AuthApiTests(TestCase):
         cache.clear()
         self.addCleanup(cache.clear)
 
+    def test_server_feedback_uses_the_same_login_alert_as_ajax(self):
+        response = self.client.get(reverse("login"), {
+            "auth_message": "Previous sign-in was rejected.", "auth_level": "error",
+        })
+        self.assertContains(response, 'id="loginFeedback"', count=1)
+        self.assertRegex(response.content.decode(), r'id="loginFeedback" role="alert">Previous sign-in was rejected\.</div>')
+
     def test_register_then_login_success_sets_session(self):
         register_payload = {
             "full_name": "Login Success User",

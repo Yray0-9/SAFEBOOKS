@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.test.utils import CaptureQueriesContext
 from pypdf import PdfWriter
 
-from safebooks.models import AdminAccount, AdminAuditLog, BookkeeperAccount, BookkeeperAuditLog, BookkeeperProof
+from safebooks.models import AdminAccount, AdminAuditLog, AdminNotification, BookkeeperAccount, BookkeeperAuditLog, BookkeeperProof
 from safebooks.tests.proof_helpers import proof_image
 from safebooks.tests.proof_helpers import create_test_proof
 from safebooks.tests.session_helpers import bind_authenticated_session
@@ -85,6 +85,42 @@ class BookkeeperProofTests(TestCase):
         self.login(self.owner)
         self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
         self.assertEqual(self.upload().status_code, 403)
+
+    def test_rejected_applicant_can_resubmit_and_requires_review_of_new_proof(self):
+        original = self.upload().json()["proof"]
+        admin_client = Client()
+        self.login(self.admin, admin_client)
+        rejected = admin_client.post(reverse("api_admin_approvals_reject", args=[self.owner.id]),
+                                     {"rejection_reason": "Provide additional evidence."}, content_type="application/json")
+        self.assertEqual(rejected.status_code, 200)
+        self.assertContains(self.client.get(reverse("pending_approval")), "Provide additional evidence.")
+        self.assertEqual(self.client.get(reverse("api_clients")).status_code, 403)
+        old_review_url = reverse("api_admin_bookkeeper_proof_download", args=[self.owner.id, original["revision"]])
+        self.assertEqual(admin_client.get(old_review_url).status_code, 200)
+        self.assertEqual(self.upload(revision="stale").status_code, 409)
+        with patch("safebooks.services.bookkeeper_proof_service.record_admin_notification", side_effect=DatabaseError("synthetic")):
+            self.assertEqual(self.upload(revision=original["revision"]).status_code, 503)
+        self.owner.refresh_from_db()
+        self.assertEqual(self.owner.status, "rejected")
+        self.assertEqual(str(BookkeeperProof.objects.get(bookkeeper=self.owner).revision), original["revision"])
+        current = self.upload(revision=original["revision"], kind="other", name="Updated evidence")
+        self.assertEqual(current.status_code, 200)
+        proof = current.json()["proof"]
+        self.owner.refresh_from_db()
+        self.assertEqual(self.owner.status, "pending")
+        self.assertContains(self.client.get(reverse("pending_approval")), "Pending admin approval")
+        self.assertEqual(self.client.get(reverse("api_clients")).status_code, 403)
+        self.assertTrue(AdminNotification.objects.filter(admin=self.admin, event=AdminNotification.PROOF_SUBMITTED, source_key=proof["revision"]).exists())
+        self.assertTrue(AdminAuditLog.objects.filter(action_type=AdminAuditLog.ACTION_BOOKKEEPER_REJECTED, target_id=self.owner.id).exists())
+        stale = admin_client.post(reverse("api_admin_approvals_approve", args=[self.owner.id]),
+                                  {"proof_revision": original["revision"], "proof_reviewed": True}, content_type="application/json")
+        self.assertEqual(stale.status_code, 400)
+        self.assertEqual(admin_client.get(old_review_url).status_code, 404)
+        self.assertEqual(admin_client.get(reverse("api_admin_bookkeeper_proof_download", args=[self.owner.id, proof["revision"]])).status_code, 200)
+        approved = admin_client.post(reverse("api_admin_approvals_approve", args=[self.owner.id]),
+                                     {"proof_revision": proof["revision"], "proof_reviewed": True}, content_type="application/json")
+        self.assertEqual(approved.status_code, 200)
+        self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
 
     def test_other_account_anonymous_and_unverified_cannot_read_or_submit(self):
         proof = self.upload().json()["proof"]

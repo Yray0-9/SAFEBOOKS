@@ -51,6 +51,9 @@
             savedLink.href = saved.download_url; savedLink.hidden = false;
             notice.textContent = "Proof submitted for admin review. A new submission replaces it.";
             type.value = name.value = file.value = "";
+            if (form.dataset?.resubmission === "true") {
+                window.location.reload();
+            }
         } catch (_) {
             console.warn(`Proof submission could not be confirmed (HTTP ${responseStatus}).`);
             uncertain = true;

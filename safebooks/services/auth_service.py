@@ -235,13 +235,6 @@ def authenticate_google_bookkeeper(profile: dict) -> dict:
         update_fields.append("email_verified")
 
     status = account.status or BookkeeperAccount.STATUS_PENDING
-    if status == BookkeeperAccount.STATUS_REJECTED:
-        return {
-            "ok": False,
-            "message": "Account was not approved. Contact support for help.",
-            "status": status,
-        }
-
     if status == BookkeeperAccount.STATUS_SUSPENDED:
         return {
             "ok": False,
@@ -249,12 +242,15 @@ def authenticate_google_bookkeeper(profile: dict) -> dict:
             "status": status,
         }
 
-    if status == BookkeeperAccount.STATUS_PENDING:
+    if status in BookkeeperAccount.PROOF_SUBMISSION_STATUSES:
         if update_fields:
             account.save(update_fields=update_fields)
         return {
             "ok": True,
-            "message": "Account pending approval. You will get access once approved.",
+            "message": (
+                "Submit new proof for admin review." if status == BookkeeperAccount.STATUS_REJECTED
+                else "Account pending approval. You will get access once approved."
+            ),
             "user": _build_bookkeeper_payload(account),
             "role": "bookkeeper",
             "_auth_hash": account_session_auth_hash(account),
@@ -743,15 +739,6 @@ def login_user(data: dict) -> dict:
         return _invalid_login_credentials()
 
     status = account.status or BookkeeperAccount.STATUS_PENDING
-    if status == BookkeeperAccount.STATUS_REJECTED:
-        message = "Account was not approved. Contact support for help."
-        return {
-            "ok": False,
-            "message": message,
-            "errors": [message],
-            "status": status,
-        }
-
     if status == BookkeeperAccount.STATUS_SUSPENDED:
         message = "Account is suspended. Contact support for help."
         return {
@@ -780,10 +767,13 @@ def login_user(data: dict) -> dict:
             },
         }
 
-    if status == BookkeeperAccount.STATUS_PENDING:
+    if status in BookkeeperAccount.PROOF_SUBMISSION_STATUSES:
         return {
             "ok": True,
-            "message": "Account pending approval. You will get access once approved.",
+            "message": (
+                "Submit new proof for admin review." if status == BookkeeperAccount.STATUS_REJECTED
+                else "Account pending approval. You will get access once approved."
+            ),
             "_auth_hash": account_session_auth_hash(account),
             "user": {
                 "id": account.id,

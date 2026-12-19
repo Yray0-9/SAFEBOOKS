@@ -49,7 +49,8 @@ def send_approval_decision_email(account: BookkeeperAccount, action_type: str) -
             f"Hello {display_name},\n\n"
             "Your SafeBooks access request was not approved.\n\n"
             f"Reason: {rejection_reason}\n\n"
-            "Review the reason above and contact your SafeBooks system manager if details need to be corrected.\n\n"
+            "Review the reason above, then sign in to SafeBooks to submit updated proof for another review.\n\n"
+            "If you need help, contact your SafeBooks system manager.\n\n"
             "SafeBooks"
         )
     else:

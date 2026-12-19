@@ -26,8 +26,8 @@ def save_proof(account_id, upload, document_type, document_name, expected_revisi
     data, media_type, name = validate_proof(upload, document_type, document_name)
     with transaction.atomic():
         account = BookkeeperAccount.objects.select_for_update().get(pk=account_id)
-        if account.status != BookkeeperAccount.STATUS_PENDING or not account.email_verified:
-            return {"ok": False, "message": "Proof submission is available only while your verified account is pending approval."}, 403
+        if account.status not in BookkeeperAccount.PROOF_SUBMISSION_STATUSES or not account.email_verified:
+            return {"ok": False, "message": "Proof submission is available only while your verified account is awaiting verification."}, 403
         proof = BookkeeperProof.objects.filter(bookkeeper=account).first()
         current_revision = str(proof.revision) if proof else ""
         if str(expected_revision or "") != current_revision:
@@ -39,6 +39,11 @@ def save_proof(account_id, upload, document_type, document_name, expected_revisi
         proof.content, proof.media_type, proof.size = data, media_type, len(data)
         proof.sha256 = sha256(data).hexdigest()
         proof.save()
+        if account.status == BookkeeperAccount.STATUS_REJECTED:
+            account.status = BookkeeperAccount.STATUS_PENDING
+            account.rejected_at = None
+            account.rejection_reason = ""
+            account.save(update_fields=["status", "rejected_at", "rejection_reason"])
         BookkeeperAuditLog.objects.create(
             bookkeeper=account, action_type="verification.proof_submitted", target_model="BookkeeperProof",
             target_id=proof.id, message="Submitted bookkeeping verification proof.",

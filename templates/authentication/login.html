@@ -97,12 +97,7 @@
                                     <span>or</span>
                                 </div>
 
-                                {% if auth_feedback_message %}
-                                    <div class="alert mt-3 {% if auth_feedback_level == 'success' %}alert-success{% elif auth_feedback_level == 'warning' %}alert-warning{% else %}alert-danger{% endif %}" role="alert">
-                                        {{ auth_feedback_message }}
-                                    </div>
-                                {% endif %}
-                                <div class="alert d-none mt-3" id="loginFeedback" role="alert"></div>
+                                <div class="alert mt-3 {% if auth_feedback_message %}{% if auth_feedback_level == 'success' %}alert-success{% elif auth_feedback_level == 'warning' %}alert-warning{% else %}alert-danger{% endif %}{% else %}d-none{% endif %}" id="loginFeedback" role="alert">{% if auth_feedback_message %}{{ auth_feedback_message }}{% endif %}</div>
 
                                 <form method="post" action="{% url 'api_login' %}" novalidate data-auth-login-form data-no-skeleton-submit>
                                     {% csrf_token %}
@@ -466,7 +461,7 @@
             };
 
             const finishSuccessfulLogin = (result) => {
-                const isPending = result && result.user && result.user.status === "pending";
+                const isPending = result && result.user && ["pending", "rejected"].includes(result.user.status);
                 const isEmailUnverified = result && result.user && result.user.email_verified === false;
                 const showWarning = isPending || isEmailUnverified;
                 if (adminTwoFactorSection && !adminTwoFactorSection.classList.contains("d-none")) {

@@ -657,7 +657,7 @@ def _finish_bookkeeper_primary_auth(request, result: dict, payload: dict) -> dic
     authentication_hash = result.pop("_auth_hash", None)
     account_id = (result.get("user") or {}).get("id")
     account = BookkeeperAccount.objects.filter(id=account_id).first()
-    if account is None or account.status in {BookkeeperAccount.STATUS_REJECTED, BookkeeperAccount.STATUS_SUSPENDED}:
+    if account is None or account.status == BookkeeperAccount.STATUS_SUSPENDED:
         return {"ok": False, "message": "Unable to complete sign-in. Account is not active."}
     if not session_auth_hash_matches(account, authentication_hash):
         return {"ok": False, "message": "Security settings changed during sign-in. Sign in again."}
@@ -693,7 +693,7 @@ def _finish_bookkeeper_primary_auth(request, result: dict, payload: dict) -> dic
         result["verification_email_sent"] = verification.get("ok", False)
         if "retry_after_seconds" in verification:
             result["verification_retry_after_seconds"] = verification["retry_after_seconds"]
-    elif account.status == BookkeeperAccount.STATUS_PENDING:
+    elif account.status in BookkeeperAccount.PROOF_SUBMISSION_STATUSES:
         result["redirect_url"] = reverse("pending_approval")
     else:
         result["redirect_url"] = _resolve_post_login_redirect(request, payload)
@@ -759,7 +759,7 @@ def require_bookkeeper_auth(view_func):
         status = account.status or BookkeeperAccount.STATUS_PENDING
         pending_path = reverse("pending_approval")
 
-        if status in {BookkeeperAccount.STATUS_REJECTED, BookkeeperAccount.STATUS_SUSPENDED}:
+        if status == BookkeeperAccount.STATUS_SUSPENDED:
             request.session.pop(SESSION_BOOKKEEPER_ID_KEY, None)
             request.session.modified = True
 
@@ -795,7 +795,7 @@ def require_bookkeeper_auth(view_func):
 
             return redirect("verify_email")
 
-        if status == BookkeeperAccount.STATUS_PENDING:
+        if status in BookkeeperAccount.PROOF_SUBMISSION_STATUSES:
             if request.path == pending_path or (request.resolver_match and request.resolver_match.url_name in {
                 "api_bookkeeper_proof", "api_bookkeeper_proof_download",
             }):
@@ -886,9 +886,9 @@ def home_page_view(request):
         if not bookkeeper_account.email_verified:
             return redirect("verify_email")
         status = bookkeeper_account.status or BookkeeperAccount.STATUS_PENDING
-        if status == BookkeeperAccount.STATUS_PENDING:
+        if status in BookkeeperAccount.PROOF_SUBMISSION_STATUSES:
             return redirect("pending_approval")
-        if status in {BookkeeperAccount.STATUS_REJECTED, BookkeeperAccount.STATUS_SUSPENDED}:
+        if status == BookkeeperAccount.STATUS_SUSPENDED:
             request.session.pop(SESSION_BOOKKEEPER_ID_KEY, None)
             request.session.modified = True
             return redirect("login")
@@ -906,9 +906,9 @@ def login_page_view(request):
         if not bookkeeper_account.email_verified:
             return redirect("verify_email")
         status = bookkeeper_account.status or BookkeeperAccount.STATUS_PENDING
-        if status == BookkeeperAccount.STATUS_PENDING:
+        if status in BookkeeperAccount.PROOF_SUBMISSION_STATUSES:
             return redirect("pending_approval")
-        if status in {BookkeeperAccount.STATUS_REJECTED, BookkeeperAccount.STATUS_SUSPENDED}:
+        if status == BookkeeperAccount.STATUS_SUSPENDED:
             request.session.pop(SESSION_BOOKKEEPER_ID_KEY, None)
             request.session.modified = True
             return render(request, "authentication/login.html", _build_auth_page_context(request))
@@ -932,9 +932,9 @@ def signup_page_view(request):
         if not bookkeeper_account.email_verified:
             return redirect("verify_email")
         status = bookkeeper_account.status or BookkeeperAccount.STATUS_PENDING
-        if status == BookkeeperAccount.STATUS_PENDING:
+        if status in BookkeeperAccount.PROOF_SUBMISSION_STATUSES:
             return redirect("pending_approval")
-        if status in {BookkeeperAccount.STATUS_REJECTED, BookkeeperAccount.STATUS_SUSPENDED}:
+        if status == BookkeeperAccount.STATUS_SUSPENDED:
             request.session.pop(SESSION_BOOKKEEPER_ID_KEY, None)
             request.session.modified = True
             return render(request, "authentication/signup.html", _build_auth_page_context(request))
@@ -1098,6 +1098,9 @@ def pending_approval_page_view(request):
     context = _build_user_context(request.bookkeeper_account)
     context["active_nav"] = ""
     context["verification_proof"] = proof_metadata(BookkeeperProof.objects.filter(bookkeeper=request.bookkeeper_account).first())
+    context["approval_rejected"] = request.bookkeeper_account.status == BookkeeperAccount.STATUS_REJECTED
+    if context["approval_rejected"]:
+        context["rejection_reason"] = request.bookkeeper_account.rejection_reason
     return render(request, "authentication/pending_approval.html", context)
 
 
@@ -1105,8 +1108,8 @@ def pending_approval_page_view(request):
 @require_bookkeeper_auth
 @never_cache
 def bookkeeper_proof_api_view(request):
-    if request.bookkeeper_account.status != BookkeeperAccount.STATUS_PENDING:
-        return JsonResponse({"ok": False, "message": "Proof submission is available only for pending accounts."}, status=403)
+    if request.bookkeeper_account.status not in BookkeeperAccount.PROOF_SUBMISSION_STATUSES:
+        return JsonResponse({"ok": False, "message": "Proof submission is available only for accounts awaiting verification."}, status=403)
     if len(request.FILES) != 1 or len(request.FILES.getlist("document")) != 1:
         return JsonResponse({"ok": False, "message": "Choose one proof document."}, status=400)
     try:
@@ -1167,7 +1170,7 @@ def verify_email_page_view(request):
     account = request.bookkeeper_account
     if getattr(account, "email_verified", True):
         status = account.status or BookkeeperAccount.STATUS_PENDING
-        if status == BookkeeperAccount.STATUS_PENDING:
+        if status in BookkeeperAccount.PROOF_SUBMISSION_STATUSES:
             return redirect("pending_approval")
         if status == BookkeeperAccount.STATUS_APPROVED:
             return redirect("dashboard")
@@ -2630,7 +2633,7 @@ def bookkeeper_two_factor_login_verify_view(request):
     bookkeeper = BookkeeperAccount.objects.filter(id=account_id).first()
     if (
         bookkeeper is None
-        or bookkeeper.status in {BookkeeperAccount.STATUS_REJECTED, BookkeeperAccount.STATUS_SUSPENDED}
+        or bookkeeper.status == BookkeeperAccount.STATUS_SUSPENDED
         or not bookkeeper.two_factor_enabled
         or not bookkeeper.two_factor_secret
         or not session_auth_hash_matches(bookkeeper, challenge.get("auth_hash"))
@@ -2675,7 +2678,7 @@ def bookkeeper_two_factor_login_verify_view(request):
     status = bookkeeper.status or BookkeeperAccount.STATUS_APPROVED
     if not bookkeeper.email_verified:
         redirect_url = reverse("verify_email")
-    elif status == BookkeeperAccount.STATUS_PENDING:
+    elif status in BookkeeperAccount.PROOF_SUBMISSION_STATUSES:
         redirect_url = reverse("pending_approval")
     else:
         redirect_url = next_url
@@ -2831,7 +2834,7 @@ def verify_email_api_view(request):
     result = verify_email_code(request.bookkeeper_account, code)
     if result.get("ok"):
         status = request.bookkeeper_account.status or BookkeeperAccount.STATUS_PENDING
-        if status == BookkeeperAccount.STATUS_PENDING:
+        if status in BookkeeperAccount.PROOF_SUBMISSION_STATUSES:
             result["redirect_url"] = reverse("pending_approval")
         else:
             result["redirect_url"] = reverse("dashboard")

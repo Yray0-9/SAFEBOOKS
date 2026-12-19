@@ -103,6 +103,31 @@ class AuthEnforcementTests(TestCase):
         self.bookkeeper.refresh_from_db()
         self.assertIsNotNone(self.bookkeeper.last_login)
 
+    def test_rejected_password_login_is_limited_to_verification(self):
+        self.bookkeeper.status = BookkeeperAccount.STATUS_REJECTED
+        self.bookkeeper.rejection_reason = "Provide updated evidence."
+        self.bookkeeper.save(update_fields=["status", "rejection_reason"])
+        result = self._login().json()
+        self.assertEqual(result["redirect_url"], reverse("pending_approval"))
+        self.assertEqual(result["user"]["status"], BookkeeperAccount.STATUS_REJECTED)
+        self.assertContains(self.client.get(reverse("pending_approval")), "Provide updated evidence.")
+        self.assertRedirects(self.client.get(reverse("dashboard")), reverse("pending_approval"))
+        self.assertEqual(self.client.get(reverse("api_clients")).status_code, 403)
+        self.bookkeeper.refresh_from_db()
+        self.assertEqual(self.bookkeeper.status, BookkeeperAccount.STATUS_REJECTED)
+
+    def test_rejected_google_login_still_requires_second_factor(self):
+        self.bookkeeper.status = BookkeeperAccount.STATUS_REJECTED
+        self.bookkeeper.save(update_fields=["status"])
+        self._enable_direct(self.bookkeeper)
+        response = self._google_callback(next_url=reverse("clients"))
+        self.assertEqual(response["Location"], reverse("login"))
+        self.assertNotIn(SESSION_BOOKKEEPER_ID_KEY, self.client.session)
+        verified = self._post("api_bookkeeper_two_factor_login_verify", {"code": pyotp.TOTP(self.bookkeeper.two_factor_secret).now()})
+        self.assertTrue(verified.json()["ok"])
+        self.assertEqual(verified.json()["redirect_url"], reverse("pending_approval"))
+        self.assertEqual(self.client.get(reverse("api_clients")).status_code, 403)
+
     def test_password_alone_does_not_record_login_or_send_alert(self):
         self._enable_direct(self.bookkeeper)
         with patch("safebooks.services.auth_service._maybe_send_login_alert") as alert:
