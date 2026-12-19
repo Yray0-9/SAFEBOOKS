@@ -18,7 +18,7 @@
     <link rel="stylesheet" href="{% static 'css/style.css' %}?v=landing-record-status">
     <link rel="stylesheet" href="{% static 'css/animations.css' %}">
     <link rel="stylesheet" href="{% static 'css/skeleton.css' %}">
-    <link rel="stylesheet" href="{% static 'css/landing-sections.css' %}">
+    <link rel="stylesheet" href="{% static 'css/landing-sections.css' %}?v=landing-animated-background">
 </head>
 <body class="skeleton-active">
     <div class="skeleton-overlay landing-skeleton" id="pageSkeleton" aria-hidden="true">
@@ -349,8 +349,9 @@
                     <div class="col-md-6 col-xl-5">
                         <figure class="feature-card card-interactive scroll-reveal mb-0">
                             {% static 'images/landing/financial-records.webp' as records_screenshot %}
-                            <a href="{{ records_screenshot }}" class="d-block rounded-3" aria-label="Open the full-size Financial Records screenshot" data-no-skeleton>
+                            <a href="{{ records_screenshot }}" class="d-block rounded-3" aria-label="Enlarge the Financial Records screenshot" aria-haspopup="dialog" aria-controls="landingScreenshotModal" data-bs-toggle="modal" data-bs-target="#landingScreenshotModal" data-no-skeleton>
                                 <img src="{{ records_screenshot }}" class="img-fluid w-100 border rounded-3" width="1437" height="954" loading="lazy" alt="Client ledger with year and period filters, saved entries, and report controls.">
+                                <span class="landing-image-expand" aria-hidden="true"><i class="bi bi-arrows-angle-expand"></i></span>
                             </a>
                             <figcaption class="pt-3">
                                 <h3>Financial Records</h3>
@@ -361,8 +362,9 @@
                     <div class="col-md-6 col-xl-5">
                         <figure class="feature-card card-interactive scroll-reveal mb-0">
                             {% static 'images/landing/approvals.webp' as approvals_screenshot %}
-                            <a href="{{ approvals_screenshot }}" class="d-block rounded-3" aria-label="Open the full-size Bookkeeper Approvals screenshot" data-no-skeleton>
+                            <a href="{{ approvals_screenshot }}" class="d-block rounded-3" aria-label="Enlarge the Bookkeeper Approvals screenshot" aria-haspopup="dialog" aria-controls="landingScreenshotModal" data-bs-toggle="modal" data-bs-target="#landingScreenshotModal" data-no-skeleton>
                                 <img src="{{ approvals_screenshot }}" class="img-fluid w-100 border rounded-3" width="1437" height="954" loading="lazy" alt="Admin approval queue with bookkeeper applications, status filters, and an approval summary.">
+                                <span class="landing-image-expand" aria-hidden="true"><i class="bi bi-arrows-angle-expand"></i></span>
                             </a>
                             <figcaption class="pt-3">
                                 <h3>Bookkeeper Approvals</h3>
@@ -512,6 +514,20 @@
         </div>
     </footer>
 
+    <div class="modal fade landing-screenshot-modal" id="landingScreenshotModal" tabindex="-1" aria-labelledby="landingScreenshotTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title" id="landingScreenshotTitle">Screenshot</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close screenshot preview"></button>
+                </div>
+                <div class="modal-body">
+                    <img id="landingScreenshotImage" alt="" width="1437" height="954">
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
     <script src="{% static 'js/skeleton.js' %}"></script>
     <script>
@@ -561,6 +577,37 @@
 
         syncNavbarState();
         window.addEventListener("scroll", syncNavbarState, { passive: true });
+
+        const screenshotModal = document.getElementById("landingScreenshotModal");
+        const screenshotTitle = document.getElementById("landingScreenshotTitle");
+        const screenshotImage = document.getElementById("landingScreenshotImage");
+        const screenshotClose = screenshotModal.querySelector(".btn-close");
+
+        screenshotModal.addEventListener("show.bs.modal", (event) => {
+            const link = event.relatedTarget;
+            const figure = link?.closest("figure");
+            const thumbnail = link?.querySelector("img");
+            if (!figure || !thumbnail) {
+                event.preventDefault();
+                return;
+            }
+
+            screenshotTitle.textContent = figure.querySelector("figcaption h3").textContent;
+            screenshotImage.alt = thumbnail.alt;
+            screenshotImage.src = link.href;
+        });
+
+        screenshotModal.addEventListener("shown.bs.modal", () => {
+            screenshotClose.focus();
+        });
+
+        screenshotModal.addEventListener("keydown", (event) => {
+            // A single-control dialog must keep Tab and Shift+Tab inside the preview.
+            if (event.key === "Tab" && screenshotModal.querySelectorAll("button, a[href], input, select, textarea, [tabindex='0']").length === 1) {
+                event.preventDefault();
+                screenshotClose.focus();
+            }
+        });
 
         // Interactive Client Mockup Script
         (() => {

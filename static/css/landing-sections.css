@@ -10,6 +10,41 @@ main > .section-spacing {
     background-color: #f4f8ff;
 }
 
+/* Drift the existing background lights independently behind the hero content. */
+@media (prefers-reduced-motion: no-preference) {
+    #home .hero-glow-left {
+        animation: landing-glow-left 16s ease-in-out infinite;
+    }
+
+    #home .hero-glow-right {
+        animation: landing-glow-right 19s ease-in-out -5s infinite;
+    }
+}
+
+@keyframes landing-glow-left {
+    0%, 100% {
+        transform: translate(0, 0) scale(1);
+    }
+    40% {
+        transform: translate(clamp(80px, 24vw, 400px), 55px) scale(1.16);
+    }
+    70% {
+        transform: translate(clamp(40px, 12vw, 200px), -45px) scale(1.05);
+    }
+}
+
+@keyframes landing-glow-right {
+    0%, 100% {
+        transform: translate(0, 0) scale(1);
+    }
+    40% {
+        transform: translate(clamp(-360px, -22vw, -70px), -85px) scale(1.2);
+    }
+    70% {
+        transform: translate(clamp(-180px, -11vw, -35px), 25px) scale(1.08);
+    }
+}
+
 #overview {
     background: linear-gradient(135deg, #e8f1ff, #f5f8ff);
 }
@@ -34,4 +69,141 @@ main > .section-spacing {
     width: 2.5rem;
     height: 2.5rem;
     font-size: 1.1rem;
+}
+
+#screenshots figure a {
+    position: relative;
+    overflow: hidden;
+}
+
+.landing-image-expand {
+    position: absolute;
+    top: 0.65rem;
+    right: 0.65rem;
+    width: 38px;
+    height: 38px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    color: var(--color-primary);
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 3px 10px rgba(18, 46, 108, 0.08);
+    transition: background-color 180ms ease, color 180ms ease, transform 140ms ease-out;
+}
+
+#screenshots figure a:hover .landing-image-expand,
+#screenshots figure a:focus-visible .landing-image-expand {
+    color: var(--color-surface);
+    background: var(--color-primary);
+}
+
+#screenshots figure a:active .landing-image-expand {
+    transform: scale(0.94);
+}
+
+.landing-screenshot-modal {
+    --bs-modal-zindex: 1210;
+    --bs-modal-margin: 1rem;
+    --bs-modal-bg: var(--color-surface);
+    --bs-modal-border-color: var(--color-border);
+    --bs-modal-border-radius: var(--radius-md);
+    --bs-modal-header-border-color: var(--color-border);
+}
+
+.modal-backdrop {
+    --bs-backdrop-zindex: 1200;
+    --bs-backdrop-bg: var(--color-text);
+    --bs-backdrop-opacity: 0.64;
+}
+
+.landing-screenshot-modal .modal-dialog {
+    width: calc(100% - 2rem);
+    max-width: min(1437px, calc((100vh - 8rem) * 1.506));
+    max-width: min(1437px, calc((100dvh - 8rem) * 1.506));
+    margin-inline: auto;
+}
+
+.landing-screenshot-modal.fade .modal-dialog {
+    transform: scale(0.97);
+    transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.landing-screenshot-modal.show .modal-dialog {
+    transform: scale(1);
+    transition-duration: 240ms;
+}
+
+.landing-screenshot-modal .modal-content {
+    box-shadow: 0 24px 64px rgba(15, 31, 64, 0.24);
+    overflow: hidden;
+}
+
+.landing-screenshot-modal .modal-header {
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+}
+
+.landing-screenshot-modal .modal-title {
+    font-size: clamp(1rem, 2vw, 1.25rem);
+    line-height: 1.4;
+}
+
+.landing-screenshot-modal .btn-close {
+    box-sizing: border-box;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    margin: 0 0 0 auto;
+    background-color: var(--color-bg);
+    background-size: 14px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    opacity: 1;
+    transition: background-color 150ms ease, transform 140ms ease-out;
+}
+
+.landing-screenshot-modal .btn-close:hover {
+    background-color: var(--color-primary-soft);
+}
+
+.landing-screenshot-modal .btn-close:active {
+    transform: scale(0.97);
+}
+
+.landing-screenshot-modal .modal-body {
+    padding: 0.75rem;
+    background: var(--color-bg);
+}
+
+.landing-screenshot-modal .modal-body img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: calc(100vh - 8rem);
+    max-height: calc(100dvh - 8rem);
+    object-fit: contain;
+    border-radius: 8px;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    #features .row > div:hover .feature-card.in-view {
+        transform: translateY(-0.375rem);
+        border-color: #93c5fd;
+        box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.12), 0 8px 10px -6px rgba(15, 23, 42, 0.12);
+    }
+    #features .row > div:hover .feature-card .feature-icon {
+        background: #2563eb;
+        color: #ffffff;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .landing-screenshot-modal.fade,
+    .landing-screenshot-modal.fade .modal-dialog,
+    .modal-backdrop.fade,
+    .landing-image-expand,
+    .landing-screenshot-modal .btn-close { transition: none; }
 }
