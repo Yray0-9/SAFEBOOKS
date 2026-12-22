@@ -169,6 +169,38 @@
                     <span class="settings-inline-status" id="settingsClientRecordEmailsFeedback" aria-live="polite"></span>
                     <span class="settings-status-pill" id="settingsClientRecordEmailsStatus">{{ client_record_email_notifications_enabled|yesno:'On,Off' }}</span>
                 </div>
+                <form id="recordReminderPreferences" class="border-top mt-3 pt-3" data-reminder-preferences
+                      data-url="{% url 'api_settings_record_reminders' %}">
+                    {% csrf_token %}
+                    <div class="settings-toggle-row">
+                        <div>
+                            <p class="settings-field-label">Financial Record Reminders</p>
+                            <p class="settings-field-hint">Receive reminders in the notification bell before expected recording dates for your clients.</p>
+                        </div>
+                        <label class="settings-switch">
+                            <input type="checkbox" name="enabled" aria-label="Financial record reminders" {% if record_reminders_enabled %}checked{% endif %}>
+                            <span class="settings-switch-slider"></span>
+                        </label>
+                    </div>
+                    <div class="row g-3 align-items-end mt-1">
+                        <div class="col-sm-6">
+                            <label class="settings-field-label" for="recordReminderLeadDays">Remind me before the recording date</label>
+                            <div class="client-select-wrap">
+                                <select class="form-select settings-select client-select-input" id="recordReminderLeadDays" name="lead_days">
+                                    <option value="3" {% if record_reminder_lead_days == 3 %}selected{% endif %}>3 days before</option>
+                                    <option value="5" {% if record_reminder_lead_days == 5 %}selected{% endif %}>5 days before</option>
+                                    <option value="7" {% if record_reminder_lead_days == 7 %}selected{% endif %}>7 days before</option>
+                                </select>
+                                <i class="bi bi-chevron-down client-select-icon" aria-hidden="true"></i>
+                            </div>
+                        </div>
+                        <div class="col-sm-6 d-flex justify-content-sm-end">
+                            <button class="btn dashboard-action-btn primary" type="submit">Save Reminder Settings</button>
+                        </div>
+                    </div>
+                    <p class="settings-field-hint mt-2">Reminders follow each client’s saved monthly, quarterly, or annual schedule. A follow-up is sent on the expected recording date if the period is still missing.</p>
+                    <p class="settings-inline-status mt-2" data-feedback role="status" hidden></p>
+                </form>
             </article>
 
             <article class="dashboard-card settings-card" id="settingsSecurity" data-settings-section>
@@ -650,4 +682,5 @@
     };
 </script>
 <script src="{% static 'js/settings_page.js' %}?v=request-sync"></script>
+<script src="{% static 'js/record_reminder_settings.js' %}?v=3" defer></script>
 {% endblock %}

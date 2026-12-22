@@ -4,6 +4,7 @@
      data-inbox-url="{% url 'api_admin_notifications' %}" data-read-all-url="{% url 'api_admin_notifications_read_all' %}"
      {% else %}
      data-inbox-url="{% url 'api_bookkeeper_notifications' %}" data-read-all-url="{% url 'api_bookkeeper_notifications_read_all' %}"
+     data-reminder-check-url="{% url 'api_bookkeeper_reminder_check' %}"
      {% if request.scope %}data-stream-url="{% url 'api_bookkeeper_notification_stream' %}"{% endif %}{% endif %}>
     <button type="button" class="btn workspace-notifications-toggle" id="workspaceNotificationsToggle"
             data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false"
@@ -19,6 +20,13 @@
         </div>
         <p class="workspace-notifications-empty" data-inbox-status role="status">Loading notifications…</p>
         <ul class="workspace-notifications-list" data-inbox-list></ul>
+        {% if not admin_inbox %}
+        <p class="workspace-notifications-empty small" data-reminder-feedback role="status" hidden></p>
+        <div class="text-center p-2 border-top" data-inbox-pager hidden>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-inbox-latest hidden>Latest</button>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-inbox-older hidden>Older</button>
+        </div>
+        {% endif %}
     </section>
     <template id="workspaceNotificationUndoToast">
         <div class="toast show safebooks-toast">

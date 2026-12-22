@@ -412,6 +412,8 @@ class AdminBookkeepersApiTests(TestCase):
         self.assertEqual(response.json()["unread_count"], 2)
         self.assertEqual([notice["id"] for notice in response.json()["notices"]], [second.pk, first.pk])
         self.assertEqual(response.json()["notices"][0]["url"], reverse("settings"))
+        self.assertEqual(response.json()["notices"][0]["message"],
+                         "Deactivation request declined\nYour account remains active.")
         self.assertEqual(self.client.post(reverse("api_bookkeeper_notification_read", args=[foreign.pk])).status_code, 404)
         read_url = reverse("api_bookkeeper_notification_read", args=[first.pk])
         self.assertEqual(self.client.get(read_url).status_code, 405)

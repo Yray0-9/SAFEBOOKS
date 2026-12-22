@@ -7,10 +7,10 @@ from safebooks.models import AdminAccount, AdminNotification
 INBOX_LIMIT = 25
 NOTICE_CONTENT = {
     AdminNotification.DEACTIVATION_REQUESTED: (
-        "A bookkeeper submitted a deactivation request.", "admin_bookkeepers",
+        "Deactivation request received\nA bookkeeper requested account deactivation.", "admin_bookkeepers",
     ),
     AdminNotification.PROOF_SUBMITTED: (
-        "A bookkeeper submitted verification proof for review.", "admin_approvals",
+        "Verification proof submitted\nA bookkeeper submitted proof for review.", "admin_approvals",
     ),
 }
 

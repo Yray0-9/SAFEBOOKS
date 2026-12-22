@@ -7,6 +7,10 @@
     const status = inbox.querySelector("[data-inbox-status]");
     const list = inbox.querySelector("[data-inbox-list]");
     const markAll = inbox.querySelector("[data-mark-all]");
+    const pager = inbox.querySelector("[data-inbox-pager]");
+    const latestPage = inbox.querySelector("[data-inbox-latest]");
+    const olderPage = inbox.querySelector("[data-inbox-older]");
+    const reminderFeedback = inbox.querySelector("[data-reminder-feedback]");
     const signoutDialog = document.getElementById("workspaceSignoutDialog");
     const undoTemplate = document.getElementById("workspaceNotificationUndoToast");
     const toastContainer = document.getElementById("uiToastContainer");
@@ -24,6 +28,10 @@
     let confirmedNotices = [];
     let confirmedUnreadCount = 0;
     let deleteVersion = 0;
+    let beforeId = null;
+    let nextBefore = null;
+    let reminderTimer = null;
+    let checkingReminders = false;
 
     function setStatus(message) {
         status.textContent = message;
@@ -45,7 +53,18 @@
         const opener = document.createElement(notice.unread ? "button" : "a");
         opener.className = "dropdown-item workspace-notifications-item";
         const message = document.createElement("span");
-        message.textContent = notice.message;
+        const headingEnd = notice.message.indexOf("\n");
+        if (headingEnd !== -1) {
+            message.className = "workspace-notice-message";
+            const title = document.createElement("strong");
+            title.textContent = notice.message.slice(0, headingEnd);
+            const details = document.createElement("span");
+            details.className = "workspace-notice-details";
+            details.textContent = notice.message.slice(headingEnd + 1);
+            message.append(title, details);
+        } else {
+            message.textContent = notice.message;
+        }
         const metadata = document.createElement("span");
         metadata.className = "workspace-notifications-meta";
         const time = document.createElement("time");
@@ -68,7 +87,14 @@
             form.append(csrf, opener);
             form.addEventListener("submit", (event) => {
                 // Preserve form drafts when the notification points to this page.
-                if (destination.pathname === window.location.pathname) {
+                const destinationClient = destination.searchParams.get("client_id");
+                const currentClient = new URL(window.location.href).searchParams.get("client_id");
+                const samePeriod = notice.event !== "record_reminder" || !destinationClient || (
+                    destinationClient === currentClient
+                    && destination.searchParams.get("month") === document.getElementById("periodSelector")?.value
+                    && destination.searchParams.get("year") === document.getElementById("financialYearSelector")?.value
+                );
+                if (destination.pathname === window.location.pathname && samePeriod) {
                     event.preventDefault();
                     markRead(notice.read_url);
                 }
@@ -121,7 +147,7 @@
 
     function renderInbox(notices, unreadCount) {
         setStatus(notices.length ? "" : "No notifications yet.");
-        const snapshot = JSON.stringify([unreadCount, notices.map(({ id, unread }) => [id, unread])]);
+        const snapshot = JSON.stringify([unreadCount, notices.map(({ id, unread, message, url }) => [id, unread, message, url])]);
         if (snapshot === renderedSnapshot) return;
         renderedSnapshot = snapshot;
         const returnFocus = list.contains(document.activeElement) || document.activeElement === markAll;
@@ -135,7 +161,10 @@
     }
 
     function renderVisibleInbox() {
-        const hiddenUnread = confirmedNotices.filter(notice => notice.unread && pendingDeletes.has(notice.id)).length;
+        const hiddenUnread = [...pendingDeletes.values()].filter(entry => {
+            const confirmed = confirmedNotices.find(notice => notice.id === entry.notice.id);
+            return (confirmed || entry.notice).unread;
+        }).length;
         renderInbox(
             confirmedNotices.filter(notice => !pendingDeletes.has(notice.id)),
             Math.max(0, confirmedUnreadCount - hiddenUnread),
@@ -184,7 +213,7 @@
             if (sessionEnded) return;
             deleteVersion += 1;
             const deleted = confirmedNotices.find(notice => notice.id === id);
-            if (deleted?.unread) confirmedUnreadCount = Math.max(0, confirmedUnreadCount - 1);
+            if ((deleted || entry.notice).unread) confirmedUnreadCount = Math.max(0, confirmedUnreadCount - 1);
             confirmedNotices = confirmedNotices.filter(notice => notice.id !== id);
         } catch {
             if (!sessionEnded && !keepalive) {
@@ -201,17 +230,27 @@
 
     async function loadInbox() {
         const version = deleteVersion;
+        const requestedBefore = beforeId;
         try {
-            const { notices, unread_count: unreadCount } = await request(inbox.dataset.inboxUrl);
+            const url = new URL(inbox.dataset.inboxUrl, window.location.href);
+            if (requestedBefore) url.searchParams.set("before", requestedBefore);
+            const result = await request(requestedBefore ? url.pathname + url.search : inbox.dataset.inboxUrl);
+            const { notices, unread_count: unreadCount } = result;
             if (sessionEnded) return false;
-            if (version !== deleteVersion) {
+            if (version !== deleteVersion || requestedBefore !== beforeId) {
                 refreshQueued = true;
                 return true;
             }
             confirmedNotices = notices;
             confirmedUnreadCount = unreadCount;
+            nextBefore = result.next_before ?? null;
+            if (pager) {
+                latestPage.hidden = beforeId === null;
+                olderPage.hidden = nextBefore === null;
+                pager.hidden = latestPage.hidden && olderPage.hidden;
+            }
             renderVisibleInbox();
-            const currentNoticeId = notices[0]?.id ?? null;
+            const currentNoticeId = result.latest_id ?? notices[0]?.id ?? null;
             if (currentNoticeId !== latestNoticeId) {
                 latestNoticeId = currentNoticeId;
                 document.dispatchEvent(new Event("safebooks:notification-inbox-changed"));
@@ -273,6 +312,8 @@
         stream = null;
         window.clearTimeout(fallbackTimer);
         fallbackTimer = null;
+        window.clearTimeout(reminderTimer);
+        reminderTimer = null;
     }
 
     function endSession(reason) {
@@ -313,7 +354,34 @@
         }, delay);
     }
 
+    async function checkRecordReminders() {
+        if (!inbox.dataset.reminderCheckUrl || sessionEnded || document.hidden || checkingReminders) return;
+        window.clearTimeout(reminderTimer);
+        reminderTimer = null;
+        checkingReminders = true;
+        try {
+            const result = await request(inbox.dataset.reminderCheckUrl, {
+                method: "POST",
+                headers: { "X-CSRFToken": csrfToken() },
+            });
+            if (reminderFeedback) reminderFeedback.hidden = true;
+            if (result.created > 0) refreshInbox();
+        } catch {
+            if (!sessionEnded && reminderFeedback) {
+                reminderFeedback.textContent = "Record reminder check unavailable. It will retry automatically.";
+                reminderFeedback.hidden = false;
+            }
+        } finally {
+            checkingReminders = false;
+            if (!sessionEnded && !document.hidden) {
+                // The server reserves actual calculation at five-minute intervals.
+                reminderTimer = window.setTimeout(checkRecordReminders, 60000);
+            }
+        }
+    }
+
     function startDelivery() {
+        if (reminderTimer === null) checkRecordReminders();
         if (sessionEnded || document.hidden || stream || fallbackTimer !== null) return;
         refreshInbox();
         if (!inbox.dataset.streamUrl || !window.EventSource) {
@@ -331,6 +399,17 @@
     }
 
     toggle.addEventListener("show.bs.dropdown", () => refreshInbox());
+    latestPage?.addEventListener("click", () => {
+        beforeId = null;
+        refreshInbox();
+    });
+    olderPage?.addEventListener("click", () => {
+        if (nextBefore !== null) {
+            beforeId = nextBefore;
+            refreshInbox();
+        }
+    });
+    document.addEventListener("safebooks:record-reminder-preference-changed", checkRecordReminders);
     markAll.addEventListener("click", () => markRead(inbox.dataset.readAllUrl));
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) stopDelivery();

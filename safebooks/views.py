@@ -119,6 +119,11 @@ from safebooks.services.admin_security_service import (
 from safebooks.services.session_security_service import account_session_auth_hash, session_auth_hash_matches
 from safebooks.services.email_delivery_service import email_delivery_hint
 from safebooks.services.login_attempt_service import reserve_password_login
+from safebooks.services.record_reminder_delivery_service import generate_record_reminders
+from safebooks.services.record_reminder_settings_service import (
+    get_reminder_preferences, update_reminder_preferences,
+)
+from safebooks.services.workload_limits import WorkloadLimitExceeded
 
 logger = logging.getLogger(__name__)
 
@@ -741,7 +746,7 @@ def require_bookkeeper_auth(view_func):
                 if (
                     route in {"api_bookkeeper_notifications", "api_bookkeeper_notification_stream",
                               "api_bookkeeper_notifications_read_all", "api_bookkeeper_notification_read",
-                              "api_bookkeeper_notification_delete"}
+                              "api_bookkeeper_notification_delete", "api_bookkeeper_reminder_check"}
                     and request.session.get(SESSION_BOOKKEEPER_SIGNOUT_KEY) == DEACTIVATION_APPROVED
                 ):
                     result["session_end_reason"] = DEACTIVATION_APPROVED
@@ -1197,6 +1202,8 @@ def verify_email_page_view(request):
 def settings_page_view(request):
     context = _build_user_context(request.bookkeeper_account)
     context["active_nav"] = "settings"
+    context["record_reminders_enabled"] = request.bookkeeper_account.record_reminders_enabled
+    context["record_reminder_lead_days"] = request.bookkeeper_account.record_reminder_lead_days
     context["login_alerts_enabled"] = bool(getattr(request.bookkeeper_account, "login_alerts_enabled", False))
     context["client_record_email_notifications_enabled"] = bool(
         getattr(request.bookkeeper_account, "client_record_email_notifications_enabled", True)
@@ -1420,6 +1427,23 @@ def settings_client_record_email_notifications_api_view(request):
 
     return _update_audited_preference(request, payload, update_client_record_email_notifications_preference,
         "client_record_email_notifications_enabled", BookkeeperAuditLog.ACTION_CLIENT_EMAILS_CHANGED, "client record emails")
+
+
+@require_http_methods(["GET", "POST"])
+@require_bookkeeper_auth
+def settings_record_reminders_api_view(request):
+    try:
+        if request.method == "GET":
+            return _no_store_json({"ok": True, **get_reminder_preferences(request.bookkeeper_account)})
+        payload = _decode_request_data(request)
+        if payload is None:
+            return _no_store_json({"ok": False, "message": "Invalid request payload."}, status=400)
+        result = update_reminder_preferences(request.bookkeeper_account, payload)
+        return _no_store_json(result, status=200 if result["ok"] else 400)
+    except BookkeeperAccount.DoesNotExist:
+        return _no_store_json({"ok": False, "message": "Authentication required."}, status=401)
+    except DatabaseError:
+        return _no_store_json({"ok": False, "message": "Could not confirm reminder settings. Reload Settings to check."}, status=503)
 
 
 @require_POST
@@ -2309,10 +2333,26 @@ def bookkeeper_audit_log_api_view(request):
 def bookkeeper_notifications_api_view(request):
     from safebooks.services.bookkeeper_notification_service import list_notifications
 
+    before = request.GET.get("before")
+    if before is not None:
+        if not before.isascii() or not before.isdigit() or len(before) > 19 or not 0 < int(before) <= 9223372036854775807:
+            return _no_store_json({"ok": False, "message": "Invalid notification page."}, status=400)
     try:
-        return _no_store_json(list_notifications(request.bookkeeper_account))
+        return _no_store_json(list_notifications(request.bookkeeper_account, before_id=int(before) if before else None))
     except DatabaseError:
         return _no_store_json({"ok": False, "message": "Notifications are unavailable right now."}, status=503)
+
+
+@require_POST
+@require_bookkeeper_auth
+def bookkeeper_reminder_check_api_view(request):
+    try:
+        created = generate_record_reminders(request.bookkeeper_account.pk)
+        return _no_store_json({"ok": True, "created": created})
+    except WorkloadLimitExceeded:
+        return _no_store_json({"ok": False, "message": "Record history exceeds the reminder calculation limit."}, status=503)
+    except DatabaseError:
+        return _no_store_json({"ok": False, "message": "Record reminders are unavailable right now."}, status=503)
 
 
 @require_http_methods(["GET"])

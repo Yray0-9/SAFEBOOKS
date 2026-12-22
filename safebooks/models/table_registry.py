@@ -13,6 +13,7 @@ from .client_model import Client
 from .period_model import Period
 from .financial_record_model import FinancialRecord
 from .financial_record_line_model import FinancialRecordLine
+from .client_record_reminder_model import ClientRecordReminder
 from .workspace_defaults_model import WorkspaceDefaults
 from .deactivation_request_model import BookkeeperDeactivationRequest
 from .bookkeeper_audit_model import BookkeeperAuditLog
@@ -32,5 +33,6 @@ ALL_TABLE_MODELS = (
     Period,
     FinancialRecord,
     FinancialRecordLine,
+    ClientRecordReminder,
     WorkspaceDefaults,
 )

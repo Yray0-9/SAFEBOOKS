@@ -68,6 +68,8 @@ class AdminNotificationTests(TestCase):
         self.assertIn("no-store", inbox["Cache-Control"])
         self.assertNotContains(inbox, "Private reason")
         self.assertEqual(inbox.json()["notices"][0]["url"], reverse("admin_bookkeepers"))
+        self.assertEqual(inbox.json()["notices"][0]["message"],
+                         "Deactivation request received\nA bookkeeper requested account deactivation.")
         self.assertContains(self.admin_client.get(reverse("admin_bookkeepers")), self.inbox)
 
     def test_proof_notifies_on_successful_revision_only(self):
@@ -81,6 +83,8 @@ class AdminNotificationTests(TestCase):
         inbox = self.admin_client.get(self.inbox).json()
         self.assertEqual(inbox["unread_count"], 2)
         self.assertTrue(all(notice["url"] == reverse("admin_approvals") for notice in inbox["notices"]))
+        self.assertTrue(all(notice["message"] == "Verification proof submitted\nA bookkeeper submitted proof for review."
+                            for notice in inbox["notices"]))
         self.assertTrue(all("revision" not in notice for notice in inbox["notices"]))
 
     def test_open_read_and_delete_are_admin_scoped(self):

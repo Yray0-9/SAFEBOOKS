@@ -114,6 +114,21 @@
     font-size: 0.75rem;
 }
 
+.workspace-notice-message {
+    display: grid;
+    gap: 0.25rem;
+}
+
+.workspace-notice-message strong {
+    font-weight: 800;
+}
+
+.workspace-notice-details {
+    white-space: pre-line;
+    font-size: 0.85rem;
+    line-height: 1.5;
+}
+
 .workspace-notifications-list li + li {
     border-top: 1px solid var(--bs-dropdown-border-color);
 }
