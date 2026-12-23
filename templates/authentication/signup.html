@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="{% static 'css/style.css' %}">
     <link rel="stylesheet" href="{% static 'css/animations.css' %}">
     <link rel="stylesheet" href="{% static 'css/skeleton.css' %}">
+    <link rel="stylesheet" href="{% static 'css/privacy_notice.css' %}">
 </head>
 <body class="auth-page skeleton-active">
     <div class="skeleton-overlay auth-skeleton" id="pageSkeleton" aria-hidden="true">
@@ -93,6 +94,7 @@
                                     </svg>
                                     <span>Continue with Gmail</span>
                                 </a>
+                                {% include 'authentication/partials/google_privacy_notice.html' %}
                             </div>
 
                             <div class="auth-divider">
@@ -170,6 +172,14 @@
                                         </div>
                                     </div>
                                 </div>
+                                <div class="auth-privacy-disclosure">
+                                    <p>SafeBooks uses your account details to create, verify and secure your account. <a href="{% url 'privacy_notice' %}" target="_blank" rel="noopener noreferrer">Privacy Notice<span class="visually-hidden"> (opens in a new tab)</span></a></p>
+                                    <div class="auth-privacy-check">
+                                        <input type="checkbox" class="form-check-input" id="signupPrivacyAcknowledged" data-notice-version="{{ privacy_notice_version }}" required aria-describedby="signupPrivacyError">
+                                        <label for="signupPrivacyAcknowledged">I have read and understood the Privacy Notice.</label>
+                                    </div>
+                                    <p id="signupPrivacyError" class="auth-privacy-error" role="alert" hidden>Please acknowledge the Privacy Notice before creating your account.</p>
+                                </div>
                                 <button type="submit" class="btn auth-submit-btn">Create Account</button>
                             </form>
 
@@ -186,6 +196,8 @@
             const signupForm = document.querySelector("[data-auth-signup-form]");
             const signupFeedback = document.getElementById("signupFeedback");
             const passwordInput = document.getElementById("signup_password");
+            const privacyAcknowledged = document.getElementById("signupPrivacyAcknowledged");
+            const privacyError = document.getElementById("signupPrivacyError");
 
             if (!signupForm) {
                 return;
@@ -289,6 +301,7 @@
                 if (fullNameInput)        fullNameInput.disabled        = isSubmitting;
                 if (emailInput)           emailInput.disabled           = isSubmitting;
                 if (usernameInput)        usernameInput.disabled        = isSubmitting;
+                privacyAcknowledged.disabled = isSubmitting;
                 if (passwordField) {
                     passwordField.disabled = isSubmitting;
                     const parent = passwordField.closest(".auth-password-field");
@@ -453,6 +466,10 @@
                     clearFeedback();
                 }
             });
+            privacyAcknowledged.addEventListener("change", () => {
+                privacyError.hidden = true;
+                privacyAcknowledged.removeAttribute("aria-invalid");
+            });
 
             signupForm.addEventListener("submit", async (event) => {
                 event.preventDefault();
@@ -516,7 +533,16 @@
                     return;
                 }
 
-                let redirecting = false; setSubmittingState(true);
+                if (!privacyAcknowledged.checked) {
+                    privacyError.hidden = false;
+                    privacyAcknowledged.setAttribute("aria-invalid", "true");
+                    privacyAcknowledged.focus();
+                    return;
+                }
+                payload.privacy_acknowledged = privacyAcknowledged.checked;
+                payload.privacy_notice_version = privacyAcknowledged.dataset.noticeVersion;
+
+                let creationConfirmed = false; setSubmittingState(true);
 
                 try {
                     const response = await fetch(signupEndpoint, {
@@ -539,7 +565,12 @@
                         return;
                     }
 
-                    redirecting = true;
+                    creationConfirmed = true;
+                    const receipt = result.privacy_receipt;
+                    if (receipt?.notice_version !== payload.privacy_notice_version || !Number.isFinite(Date.parse(receipt?.accepted_at))) {
+                        setFeedback("The account response was incomplete. Open Login to check your account before trying again.", "error");
+                        return;
+                    }
 
                     try {
                         if (result && result.user && typeof result.user === "object") {
@@ -555,7 +586,7 @@
                 } catch (error) {
                     setFeedback("Something went wrong. Please try again.", "error");
                 } finally {
-                    if (!redirecting) setSubmittingState(false);
+                    if (!creationConfirmed) setSubmittingState(false);
                     clearSkeletonState();
                 }
             });

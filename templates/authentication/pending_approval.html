@@ -18,7 +18,8 @@
     <link rel="stylesheet" href="{% static 'css/style.css' %}?v=20261109-select">
     <link rel="stylesheet" href="{% static 'css/animations.css' %}">
     <link rel="stylesheet" href="{% static 'css/skeleton.css' %}">
-    <link rel="stylesheet" href="{% static 'css/bookkeeper_verification.css' %}?v=20261109-select">
+    <link rel="stylesheet" href="{% static 'css/bookkeeper_verification.css' %}?v=live-proof-camera">
+    <link rel="stylesheet" href="{% static 'css/privacy_notice.css' %}">
 </head>
 <body class="auth-page skeleton-active">
     <div class="skeleton-overlay auth-skeleton" id="pageSkeleton" aria-hidden="true">
@@ -68,7 +69,7 @@
                             </article>
                             <article class="auth-feature-pill">
                                 <i class="bi bi-clock"></i>
-                                <span>Check back soon. You will be able to log in once approved.</span>
+                                <span>Check back for the admin's decision. Workspace access is available once approved.</span>
                             </article>
                         </div>
                     </div>
@@ -112,9 +113,41 @@
                                     <input type="text" id="verificationDocumentName" name="document_name" class="form-control auth-input" maxlength="120" disabled>
                                 </div>
                                 <div class="mb-3">
-                                    <label for="verificationProofFile" class="form-label auth-form-label">Choose document</label>
-                                    <input type="file" id="verificationProofFile" name="document" class="form-control auth-input" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" aria-describedby="verificationFileHint verificationSubmissionNotice" required>
-                                    <p id="verificationFileHint" class="verification-file-hint">One JPG, PNG or PDF, up to 5 MB.</p>
+                                    <fieldset>
+                                        <legend class="form-label auth-form-label">Proof document</legend>
+                                        <div class="verification-source-actions">
+                                            <button type="button" id="verificationTakePhoto" class="btn verification-source-button" aria-describedby="verificationFileHint verificationCameraHint"><i class="bi bi-camera" aria-hidden="true"></i><span>Take Photo</span></button>
+                                            <button type="button" id="verificationChooseFile" class="btn verification-source-button" aria-describedby="verificationFileHint"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i><span>Choose File</span></button>
+                                        </div>
+                                        <input type="file" id="verificationProofFile" name="document" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" hidden>
+                                        <p id="verificationFileHint" class="verification-file-hint">One JPG, PNG or PDF, up to 5 MB.</p>
+                                        <p id="verificationCameraHint" class="verification-file-hint">Allow camera access to photograph your document.</p>
+                                    </fieldset>
+                                    <section id="verificationCameraPanel" class="verification-camera-panel" aria-labelledby="verificationCameraHeading" hidden>
+                                        <h4 id="verificationCameraHeading">Document camera</h4>
+                                        <video id="verificationCameraVideo" autoplay muted playsinline aria-label="Live camera preview" hidden></video>
+                                        <p id="verificationCameraStatus" class="verification-file-hint" role="status"></p>
+                                        <div class="verification-camera-actions">
+                                            <button type="button" id="verificationCapturePhoto" class="btn auth-submit-btn" disabled><i class="bi bi-camera" aria-hidden="true"></i> Capture Photo</button>
+                                            <button type="button" id="verificationCancelCamera" class="btn verification-clear-selection">Cancel</button>
+                                        </div>
+                                    </section>
+                                    <div id="verificationDocumentPreview" class="verification-document-preview" hidden>
+                                        <div class="verification-preview-caption">
+                                            <i class="bi bi-file-earmark-check" aria-hidden="true"></i>
+                                            <span id="verificationSelectedFile" aria-live="polite"></span>
+                                        </div>
+                                        <img id="verificationPhotoPreview" alt="Preview of your selected proof document" hidden>
+                                        <p id="verificationPreviewHint" class="verification-file-hint" hidden>Check that the document is clear and readable. Select Take Photo again to retake it.</p>
+                                    </div>
+                                    <p id="verificationSelectionError" class="verification-file-hint text-danger" role="alert" hidden></p>
+                                </div>
+                                <div class="auth-privacy-disclosure">
+                                    <p>Your submitted document will be used for bookkeeping qualification verification and account review. <a href="{% url 'privacy_notice' %}#verification-documents" target="_blank" rel="noopener noreferrer">Privacy Notice<span class="visually-hidden"> (opens in a new tab)</span></a></p>
+                                    <div class="auth-privacy-check">
+                                        <input type="checkbox" class="form-check-input" id="verificationPrivacyConsent" data-notice-version="{{ privacy_notice_version }}" required>
+                                        <label for="verificationPrivacyConsent">I consent to the processing of my submitted document for account verification.</label>
+                                    </div>
                                 </div>
                                 <div class="verification-proof-actions">
                                     <button type="submit" id="verificationSubmitProof" class="btn auth-submit-btn" aria-describedby="verificationSubmissionNotice" disabled>Submit proof</button>
@@ -129,8 +162,8 @@
                                 <p class="auth-card-subtitle">What happens next:</p>
                                 <ul class="list-unstyled mb-0">
                                     <li><i class="bi bi-check-circle"></i> Admin reviews your request.</li>
-                                    <li><i class="bi bi-check-circle"></i> Status changes to Approved.</li>
-                                    <li><i class="bi bi-check-circle"></i> You can log in and start using SafeBooks.</li>
+                                    <li><i class="bi bi-check-circle"></i> You receive the approval or rejection decision.</li>
+                                    <li><i class="bi bi-check-circle"></i> Once approved, you can access the workspace.</li>
                                 </ul>
                             </div>
 
@@ -144,7 +177,7 @@
     </main>
     <script src="{% static 'js/skeleton.js' %}"></script>
     <script src="{% static 'js/app_shared.js' %}"></script>
-    <script src="{% static 'js/bookkeeper_verification_ui.js' %}?v=proof-resubmission"></script>
+    <script src="{% static 'js/bookkeeper_verification_ui.js' %}?v=privacy-review"></script>
     <script>
         (() => {
             const logoutActions = Array.from(document.querySelectorAll("[data-pending-logout]"));

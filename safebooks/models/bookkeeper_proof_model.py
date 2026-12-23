@@ -24,9 +24,19 @@ class BookkeeperProof(models.Model):
     # Private database storage: no media URL, public file, or filesystem orphan on rollback.
     content = models.BinaryField(editable=False)
     submitted_at = models.DateTimeField(auto_now=True)
+    privacy_notice_version = models.CharField(max_length=64, null=True, blank=True, editable=False)
+    privacy_consented_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     objects = ProofMetadataManager()
 
     class Meta:
         db_table = "bookkeeper_verification_proofs"
-        constraints = [models.CheckConstraint(condition=models.Q(size__gt=0, size__lte=5 * 1024 * 1024), name="bk_proof_size_limit")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(size__gt=0, size__lte=5 * 1024 * 1024), name="bk_proof_size_limit"),
+            models.CheckConstraint(
+                condition=(models.Q(privacy_notice_version__isnull=True, privacy_consented_at__isnull=True)
+                           | (models.Q(privacy_notice_version__isnull=False, privacy_consented_at__isnull=False)
+                              & ~models.Q(privacy_notice_version=""))),
+                name="bk_proof_privacy_consent_pair",
+            ),
+        ]

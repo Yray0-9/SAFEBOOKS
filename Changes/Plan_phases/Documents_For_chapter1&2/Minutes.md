@@ -22,3 +22,20 @@ Velly    Add reminder notifications for    Implemented financial record reminder
          client transaction records.       Bookkeepers can adjust the lead time in
                                            Settings. Automated checks prevent duplicate
                                            reminders and skip completed periods.
+
+Arkie    Allow mobile applicants to take   Added live camera capture beside Choose File on
+         photos of verification documents  the Pending Approval page for supported mobile
+         during registration.              and desktop browsers. Applicants can capture,
+                                           preview, retake, or clear a photo before using
+                                           the existing proof submission process.
+                                           Verified capture and proof resubmission.
+
+Arkie    Add a data privacy statement      Added the draft Privacy Notice and contextual
+         before collecting personal       acknowledgement and consent controls in the
+         information and verification     registration and verification pages. The server
+         documents.                        validates the accepted notice version and saves
+                                           timestamps for registration and proof submission,
+                                           preserving existing accounts. Verified account
+                                           registration and proof consent through browser
+                                           and server tests. The notice remains a draft
+                                           pending final policy confirmation.

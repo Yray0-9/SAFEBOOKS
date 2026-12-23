@@ -9,6 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import DatabaseError, connection, close_old_connections
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from django.test.utils import CaptureQueriesContext
 from pypdf import PdfWriter
 
@@ -17,6 +18,7 @@ from safebooks.tests.proof_helpers import proof_image
 from safebooks.tests.proof_helpers import create_test_proof
 from safebooks.tests.session_helpers import bind_authenticated_session
 from safebooks.services.bookkeeper_proof_service import save_proof
+from safebooks.services.privacy_notice_service import PRIVACY_NOTICE_VERSION
 from safebooks.services.admin_approvals_service import approve_bookkeeper
 from safebooks.views import SESSION_ADMIN_ID_KEY, SESSION_BOOKKEEPER_ID_KEY
 
@@ -40,6 +42,7 @@ class BookkeeperProofTests(TestCase):
     def upload(self, *, content=None, filename="proof.png", revision="", kind="business_permit", name="", **extra):
         return self.client.post(reverse("api_bookkeeper_proof"), {
             "document_type": kind, "document_name": name, "revision": revision,
+            "privacy_consent": "true", "privacy_notice_version": PRIVACY_NOTICE_VERSION,
             "document": SimpleUploadedFile(filename, proof_image() if content is None else content, content_type="application/octet-stream"), **extra,
         })
 
@@ -48,9 +51,18 @@ class BookkeeperProofTests(TestCase):
             data=json.dumps({"proof_revision": revision, "proof_reviewed": reviewed}), content_type="application/json")
 
     def test_private_upload_download_and_reviewed_approval(self):
-        response = self.upload()
+        before_submission = timezone.now()
+        response = self.upload(privacy_consented_at="2000-01-01T00:00:00Z")
         self.assertEqual(response.status_code, 200)
         proof = response.json()["proof"]
+        stored = BookkeeperProof.objects.get(bookkeeper=self.owner)
+        self.assertEqual(stored.privacy_notice_version, PRIVACY_NOTICE_VERSION)
+        self.assertIsNotNone(stored.privacy_consented_at)
+        self.assertLessEqual(before_submission, stored.privacy_consented_at)
+        self.assertLessEqual(stored.privacy_consented_at, timezone.now())
+        self.assertEqual(response.json()["privacy_receipt"], {
+            "notice_version": PRIVACY_NOTICE_VERSION, "accepted_at": stored.privacy_consented_at.isoformat(),
+        })
         self.assertNotIn("content", proof)
         self.assertNotIn("/media/", proof["download_url"])
         download = self.client.get(proof["download_url"])
@@ -76,6 +88,49 @@ class BookkeeperProofTests(TestCase):
         self.assertEqual(audit.metadata["proof_revision"], proof["revision"])
         self.assertEqual(len(audit.metadata["proof_sha256"]), 64)
 
+    def test_upload_requires_current_explicit_consent_and_preserves_existing_account(self):
+        missing = self.client.post(reverse("api_bookkeeper_proof"), {
+            "document_type": "business_permit", "document": SimpleUploadedFile("proof.png", proof_image()),
+        })
+        self.assertEqual(missing.status_code, 400)
+        for consent_data in ({"privacy_consent": "false"}, {"privacy_consent": "1"},
+                             {"privacy_notice_version": "old-notice"}, {"privacy_consent": ["false", "true"]}):
+            with self.subTest(consent_data=consent_data):
+                self.assertEqual(self.upload(**consent_data).status_code, 400)
+                self.assertFalse(BookkeeperProof.objects.filter(bookkeeper=self.owner).exists())
+                self.assertFalse(BookkeeperAuditLog.objects.filter(bookkeeper=self.owner).exists())
+                self.assertFalse(AdminNotification.objects.exists())
+        self.owner.refresh_from_db()
+        self.assertEqual(self.owner.status, "pending")
+        self.assertIsNone(self.owner.privacy_acknowledged_at)
+
+    def test_replacement_consent_is_tied_to_each_revision(self):
+        first = self.upload().json()
+        old_revision = first["proof"]["revision"]
+        old_receipt = first["privacy_receipt"]
+        denied = self.upload(revision=old_revision, privacy_consent="false")
+        self.assertEqual(denied.status_code, 400)
+        self.assertEqual(str(BookkeeperProof.objects.get(bookkeeper=self.owner).revision), old_revision)
+        second = self.upload(revision=old_revision).json()
+        new_revision = second["proof"]["revision"]
+        self.assertNotEqual(new_revision, old_revision)
+        audit_receipts = {row.metadata["revision"]: row.metadata["privacy_consent"]
+                          for row in BookkeeperAuditLog.objects.filter(bookkeeper=self.owner, action_type="verification.proof_submitted")}
+        self.assertEqual(audit_receipts, {old_revision: old_receipt, new_revision: second["privacy_receipt"]})
+        self.assertEqual(BookkeeperProof.objects.get(bookkeeper=self.owner).privacy_consented_at.isoformat(), second["privacy_receipt"]["accepted_at"])
+
+    def test_legacy_saved_proof_is_still_reviewable_without_inventing_consent(self):
+        proof = create_test_proof(self.owner)
+        self.assertIsNone(proof.privacy_consented_at)
+        self.login(self.admin)
+        self.assertEqual(self.client.get(reverse("api_admin_bookkeeper_proof_download", args=[self.owner.id, proof.revision])).status_code, 200)
+        self.assertEqual(self.approve(str(proof.revision)).status_code, 200)
+        self.owner.refresh_from_db()
+        proof.refresh_from_db()
+        self.assertEqual(self.owner.status, "approved")
+        self.assertIsNone(self.owner.privacy_acknowledged_at)
+        self.assertIsNone(proof.privacy_consented_at)
+
     def test_no_proof_no_approval_and_existing_approved_account_keeps_access(self):
         self.login(self.admin)
         self.assertEqual(self.approve("").status_code, 400)
@@ -88,6 +143,7 @@ class BookkeeperProofTests(TestCase):
 
     def test_rejected_applicant_can_resubmit_and_requires_review_of_new_proof(self):
         original = self.upload().json()["proof"]
+        old_consent = BookkeeperProof.objects.get(bookkeeper=self.owner).privacy_consented_at
         admin_client = Client()
         self.login(self.admin, admin_client)
         rejected = admin_client.post(reverse("api_admin_approvals_reject", args=[self.owner.id]),
@@ -103,6 +159,7 @@ class BookkeeperProofTests(TestCase):
         self.owner.refresh_from_db()
         self.assertEqual(self.owner.status, "rejected")
         self.assertEqual(str(BookkeeperProof.objects.get(bookkeeper=self.owner).revision), original["revision"])
+        self.assertEqual(BookkeeperProof.objects.get(bookkeeper=self.owner).privacy_consented_at, old_consent)
         current = self.upload(revision=original["revision"], kind="other", name="Updated evidence")
         self.assertEqual(current.status_code, 200)
         proof = current.json()["proof"]
@@ -225,7 +282,8 @@ class ProofConcurrencyTests(TransactionTestCase):
             try:
                 barrier.wait(timeout=5)
                 if action == "replace":
-                    result, _ = save_proof(owner.id, SimpleUploadedFile("proof.png", proof_image()), "business_permit", "", original)
+                    result, _ = save_proof(owner.id, SimpleUploadedFile("proof.png", proof_image()), "business_permit", "", original,
+                                           privacy_consent="true", privacy_notice_version=PRIVACY_NOTICE_VERSION)
                     return result
                 return approve_bookkeeper(AdminAccount.objects.get(pk=admin.id), owner.id, proof_revision=original, proof_reviewed=True)
             finally:

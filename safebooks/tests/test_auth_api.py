@@ -4,9 +4,11 @@ from django.contrib.auth.hashers import check_password
 from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from safebooks.models import BookkeeperAccount
-from safebooks.views import SESSION_BOOKKEEPER_ID_KEY
+from safebooks.services.privacy_notice_service import PRIVACY_NOTICE_VERSION
+from safebooks.views import SESSION_BOOKKEEPER_ID_KEY, SESSION_GOOGLE_SIGNUP_PROFILE_KEY
 from safebooks.tests.session_helpers import bind_authenticated_session
 
 
@@ -31,6 +33,15 @@ class PendingVerificationUiTests(TestCase):
         self.assertContains(response, "Proof of bookkeeping")
         self.assertContains(response, "Business Permit")
         self.assertContains(response, "TESDA Certificate")
+        self.assertContains(response, "Take Photo")
+        self.assertContains(response, "Choose File")
+        self.assertContains(response, 'id="verificationCameraVideo"')
+        self.assertContains(response, "Capture Photo")
+        self.assertContains(response, "You receive the approval or rejection decision.")
+        self.assertContains(response, 'id="verificationPrivacyConsent"')
+        self.assertContains(response, f'data-notice-version="{PRIVACY_NOTICE_VERSION}"')
+        self.assertContains(response, reverse("privacy_notice") + "#verification-documents")
+        self.assertRegex(response.content.decode(), r'id="verificationPrivacyConsent"[^>]*\brequired')
         self.assertContains(response, "No document has been uploaded.")
         self.assertRegex(response.content.decode(), r'id="verificationSubmitProof"[^>]*\bdisabled')
         self.assertContains(response, 'data-pending-logout', count=3)
@@ -44,6 +55,8 @@ class PendingVerificationUiTests(TestCase):
         self.sign_in(google=True)
         response = self.client.get(reverse("pending_approval"))
         self.assertContains(response, 'id="verificationProofFile"')
+        self.assertContains(response, 'id="verificationPrivacyConsent"')
+        self.assertEqual(self.client.get(reverse("privacy_notice")).status_code, 200)
 
     def test_unverified_account_still_requires_email_verification(self):
         self.sign_in(verified=False)
@@ -52,6 +65,39 @@ class PendingVerificationUiTests(TestCase):
     def test_approved_account_still_returns_to_workspace(self):
         self.sign_in(status=BookkeeperAccount.STATUS_APPROVED)
         self.assertRedirects(self.client.get(reverse("pending_approval")), reverse("dashboard"), fetch_redirect_response=False)
+
+
+class PrivacyNoticeUiTests(TestCase):
+    def test_notice_is_public_and_linked_from_registration_and_login(self):
+        notice_url = reverse("privacy_notice")
+        response = self.client.get(notice_url)
+        self.assertContains(response, "Data Privacy Notice")
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertContains(response, PRIVACY_NOTICE_VERSION)
+        self.assertContains(response, "Bookkeepers Guild of Panabo City Inc")
+        self.assertContains(response, 'id="verification-documents"')
+        for page in ("home", "login", "signup"):
+            with self.subTest(page=page):
+                self.assertContains(self.client.get(reverse(page)), f'href="{notice_url}"')
+        signup_response = self.client.get(reverse("signup"))
+        self.assertIn("no-store", signup_response["Cache-Control"])
+        signup = signup_response.content.decode()
+        self.assertRegex(signup, r'id="signupPrivacyAcknowledged"[^>]*\brequired')
+        self.assertIn(f'data-notice-version="{PRIVACY_NOTICE_VERSION}"', signup)
+        self.assertNotRegex(signup, r'id="signupPrivacyAcknowledged"[^>]*\bchecked')
+        self.assertNotContains(self.client.get(reverse("login")), 'id="signupPrivacyAcknowledged"')
+
+    def test_google_signup_completion_shows_the_same_acknowledgement(self):
+        session = self.client.session
+        session[SESSION_GOOGLE_SIGNUP_PROFILE_KEY] = {
+            "google_sub": "synthetic-privacy-google", "email": "privacy-google@example.test", "full_name": "Privacy Test",
+        }
+        session.save()
+        response = self.client.get(reverse("signup"))
+        self.assertContains(response, reverse("api_google_complete_signup"))
+        self.assertContains(response, 'id="signupPrivacyAcknowledged"')
+        self.assertContains(response, reverse("privacy_notice"))
+        self.assertEqual(BookkeeperAccount.objects.count(), 0)
 
 
 class AuthApiTests(TestCase):
@@ -73,15 +119,29 @@ class AuthApiTests(TestCase):
             "username": "login_success",
             "password": "SafeBooks#123",
             "confirm_password": "SafeBooks#123",
+            "privacy_acknowledged": True,
+            "privacy_notice_version": PRIVACY_NOTICE_VERSION,
+            "privacy_acknowledged_at": "2000-01-01T00:00:00Z",
         }
 
+        before_registration = timezone.now()
         register_response = self.client.post(
             reverse("api_register"),
             data=json.dumps(register_payload),
             content_type="application/json",
         )
         self.assertEqual(register_response.status_code, 201)
-        self.assertFalse(BookkeeperAccount.objects.get(username="login_success").client_details_password_required)
+        account = BookkeeperAccount.objects.get(username="login_success")
+        self.assertFalse(account.client_details_password_required)
+        self.assertEqual(account.privacy_notice_version, PRIVACY_NOTICE_VERSION)
+        self.assertIsNotNone(account.privacy_acknowledged_at)
+        self.assertLessEqual(before_registration, account.privacy_acknowledged_at)
+        self.assertLessEqual(account.privacy_acknowledged_at, timezone.now())
+        self.assertEqual(register_response.json()["privacy_receipt"], {
+            "notice_version": PRIVACY_NOTICE_VERSION,
+            "accepted_at": account.privacy_acknowledged_at.isoformat(),
+        })
+        self.assertNotIn("privacy_receipt", register_response.json()["user"])
 
         login_response = self.client.post(
             reverse("api_login"),
@@ -98,6 +158,23 @@ class AuthApiTests(TestCase):
 
         session = self.client.session
         self.assertIsNotNone(session.get(SESSION_BOOKKEEPER_ID_KEY))
+
+    def test_registration_requires_explicit_current_notice_acknowledgement(self):
+        payload = {
+            "full_name": "Privacy Applicant", "email": "privacy-applicant@example.test",
+            "username": "privacy_applicant", "password": "SafeBooks#123", "confirm_password": "SafeBooks#123",
+        }
+        for consent_data in ({}, {"privacy_acknowledged": False, "privacy_notice_version": PRIVACY_NOTICE_VERSION},
+                             {"privacy_acknowledged": "false", "privacy_notice_version": PRIVACY_NOTICE_VERSION},
+                             {"privacy_acknowledged": 1, "privacy_notice_version": PRIVACY_NOTICE_VERSION},
+                             {"privacy_acknowledged": True, "privacy_notice_version": "old-notice"},
+                             {"privacy_acknowledged": True}):
+            with self.subTest(consent_data=consent_data):
+                response = self.client.post(reverse("api_register"), {**payload, **consent_data}, content_type="application/json")
+                self.assertEqual(response.status_code, 400)
+                self.assertFalse(response.json()["ok"])
+                self.assertFalse(BookkeeperAccount.objects.filter(username="privacy_applicant").exists())
+                self.assertNotIn(SESSION_BOOKKEEPER_ID_KEY, self.client.session)
 
     def test_login_invalid_credentials_returns_200_payload(self):
         account = BookkeeperAccount.objects.create(

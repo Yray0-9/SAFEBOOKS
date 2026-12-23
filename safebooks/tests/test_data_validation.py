@@ -253,7 +253,8 @@ class DataValidationApiTests(TestCase):
         self.assertEqual(Client.objects.count(), 1)
 
     def signup_payload(self, **changes):
-        payload = {"full_name": "Synthetic Signup", "email": "signup@example.test", "username": "new-signup", "password": "SyntheticSignup#2026", "confirm_password": "SyntheticSignup#2026"}
+        payload = {"full_name": "Synthetic Signup", "email": "signup@example.test", "username": "new-signup", "password": "SyntheticSignup#2026", "confirm_password": "SyntheticSignup#2026",
+                   "privacy_acknowledged": True, "privacy_notice_version": auth_service.PRIVACY_NOTICE_VERSION}
         payload.update(changes)
         return payload
 

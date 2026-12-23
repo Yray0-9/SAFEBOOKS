@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from safebooks.models import AdminAccount, AdminNotification, BookkeeperAccount, BookkeeperDeactivationRequest
+from safebooks.services.privacy_notice_service import PRIVACY_NOTICE_VERSION
 from safebooks.tests.proof_helpers import proof_image
 from safebooks.tests.session_helpers import bind_authenticated_session
 from safebooks.views import (
@@ -51,6 +52,7 @@ class AdminNotificationTests(TestCase):
         return self.client.post(reverse("api_bookkeeper_proof"), {
             "revision": revision,
             "document_type": "business_permit",
+            "privacy_consent": "true", "privacy_notice_version": PRIVACY_NOTICE_VERSION,
             "document": SimpleUploadedFile("private.png", proof_image()),
         })
 

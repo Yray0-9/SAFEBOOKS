@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from safebooks.models import AdminAccount, BookkeeperAccount
 from safebooks.services.session_security_service import account_session_auth_hash
+from safebooks.services.privacy_notice_service import PRIVACY_NOTICE_VERSION, privacy_acceptance_error, privacy_receipt
 from safebooks.validators.password_validator import missing_password_requirements
 from safebooks.validators.data_validator import model_text_errors
 from safebooks.services.email_delivery_service import email_count_confirmed, LOCAL_EMAIL_BACKENDS
@@ -296,6 +297,9 @@ def complete_google_signup(profile: dict, data: dict) -> dict:
         **data, "google_sub": google_sub, "email": email,
         "full_name": data.get("full_name") or profile.get("full_name"),
     }))
+    privacy_error = privacy_acceptance_error(data.get("privacy_acknowledged"), data.get("privacy_notice_version"))
+    if privacy_error:
+        errors.append(privacy_error)
 
     if errors:
         return {
@@ -329,6 +333,7 @@ def complete_google_signup(profile: dict, data: dict) -> dict:
     account, create_error = _create_bookkeeper_with_unique_checks({
         "full_name": full_name, "email": email, "username": username, "google_sub": google_sub,
         "password_hash": make_password(password), "status": BookkeeperAccount.STATUS_PENDING, "email_verified": True,
+        "privacy_notice_version": PRIVACY_NOTICE_VERSION, "privacy_acknowledged_at": timezone.now(),
     })
     if create_error:
         if create_error["message"] == "Email already exists.":
@@ -339,6 +344,7 @@ def complete_google_signup(profile: dict, data: dict) -> dict:
         "ok": True,
         "message": "SafeBooks account created. Your account is pending admin approval.",
         "user": _build_bookkeeper_payload(account),
+        "privacy_receipt": privacy_receipt(account.privacy_notice_version, account.privacy_acknowledged_at),
         "role": "bookkeeper",
     }
 
@@ -624,6 +630,9 @@ def register_user(data: dict) -> dict:
         errors.append("Password does not meet requirements.")
 
     errors.extend(model_text_errors(BookkeeperAccount, data))
+    privacy_error = privacy_acceptance_error(data.get("privacy_acknowledged"), data.get("privacy_notice_version"))
+    if privacy_error:
+        errors.append(privacy_error)
 
     if errors:
         return {
@@ -650,6 +659,7 @@ def register_user(data: dict) -> dict:
     account, create_error = _create_bookkeeper_with_unique_checks({
         "full_name": full_name, "email": email, "username": username,
         "password_hash": make_password(password), "status": BookkeeperAccount.STATUS_PENDING, "email_verified": False,
+        "privacy_notice_version": PRIVACY_NOTICE_VERSION, "privacy_acknowledged_at": timezone.now(),
     })
     if create_error:
         return create_error
@@ -665,6 +675,7 @@ def register_user(data: dict) -> dict:
         "ok": True,
         "message": message,
         "verification_email_sent": verification_sent,
+        "privacy_receipt": privacy_receipt(account.privacy_notice_version, account.privacy_acknowledged_at),
         "user": {
             "id": account.id,
             "full_name": account.full_name,

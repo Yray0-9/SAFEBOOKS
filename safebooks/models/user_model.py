@@ -22,6 +22,8 @@ class BookkeeperAccount(models.Model):
     username = models.CharField(max_length=50, unique=True)
     email = models.EmailField(unique=True)
     google_sub = models.CharField(max_length=255, unique=True, null=True, blank=True)
+    privacy_notice_version = models.CharField(max_length=64, null=True, blank=True, editable=False)
+    privacy_acknowledged_at = models.DateTimeField(null=True, blank=True, editable=False)
     location = models.CharField(max_length=180, blank=True, default="")
     email_verified = models.BooleanField(default=True)
     login_alerts_enabled = models.BooleanField(default=False)
@@ -60,6 +62,12 @@ class BookkeeperAccount(models.Model):
         constraints = [
             models.UniqueConstraint(Upper("email"), name="bk_email_ci_unique"),
             models.UniqueConstraint(Upper("username"), name="bk_username_ci_unique"),
+            models.CheckConstraint(
+                condition=(models.Q(privacy_notice_version__isnull=True, privacy_acknowledged_at__isnull=True)
+                           | (models.Q(privacy_notice_version__isnull=False, privacy_acknowledged_at__isnull=False)
+                              & ~models.Q(privacy_notice_version=""))),
+                name="bk_privacy_acknowledgement_pair",
+            ),
         ]
 
     def __str__(self) -> str:

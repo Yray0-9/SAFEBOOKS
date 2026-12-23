@@ -28,6 +28,7 @@ urlpatterns = [
         RedirectView.as_view(url=staticfiles_storage.url('images/favicon.ico'), permanent=False),
     ),
     path('', views.home_page_view, name='home'),
+    path('privacy/', views.privacy_notice_page_view, name='privacy_notice'),
     path('login/', views.login_page_view, name='login'),
     path('signup/', views.signup_page_view, name='signup'),
     path('register/', views.signup_page_view, name='register'),

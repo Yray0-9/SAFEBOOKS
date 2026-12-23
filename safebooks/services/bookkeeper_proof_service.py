@@ -3,9 +3,11 @@ import uuid
 
 from django.db import transaction
 from django.urls import reverse
+from django.utils import timezone
 
 from safebooks.models import AdminNotification, BookkeeperAccount, BookkeeperAuditLog, BookkeeperProof
 from safebooks.services.admin_notification_service import record_admin_notification
+from safebooks.services.privacy_notice_service import PRIVACY_NOTICE_VERSION, privacy_acceptance_error, privacy_receipt
 from safebooks.validators.bookkeeper_proof_validator import validate_proof
 
 
@@ -22,7 +24,10 @@ def proof_metadata(proof, *, admin=False):
     }
 
 
-def save_proof(account_id, upload, document_type, document_name, expected_revision):
+def save_proof(account_id, upload, document_type, document_name, expected_revision, *, privacy_consent=None, privacy_notice_version=None):
+    privacy_error = privacy_acceptance_error(privacy_consent, privacy_notice_version, document=True)
+    if privacy_error:
+        return {"ok": False, "message": privacy_error}, 400
     data, media_type, name = validate_proof(upload, document_type, document_name)
     with transaction.atomic():
         account = BookkeeperAccount.objects.select_for_update().get(pk=account_id)
@@ -38,7 +43,10 @@ def save_proof(account_id, upload, document_type, document_name, expected_revisi
         proof.document_type, proof.document_name = document_type, name
         proof.content, proof.media_type, proof.size = data, media_type, len(data)
         proof.sha256 = sha256(data).hexdigest()
+        proof.privacy_notice_version = PRIVACY_NOTICE_VERSION
+        proof.privacy_consented_at = timezone.now()
         proof.save()
+        receipt = privacy_receipt(proof.privacy_notice_version, proof.privacy_consented_at)
         if account.status == BookkeeperAccount.STATUS_REJECTED:
             account.status = BookkeeperAccount.STATUS_PENDING
             account.rejected_at = None
@@ -47,7 +55,7 @@ def save_proof(account_id, upload, document_type, document_name, expected_revisi
         BookkeeperAuditLog.objects.create(
             bookkeeper=account, action_type="verification.proof_submitted", target_model="BookkeeperProof",
             target_id=proof.id, message="Submitted bookkeeping verification proof.",
-            metadata={"revision": str(proof.revision), "sha256": proof.sha256},
+            metadata={"revision": str(proof.revision), "sha256": proof.sha256, "privacy_consent": receipt},
         )
         record_admin_notification(AdminNotification.PROOF_SUBMITTED, proof.revision)
-    return {"ok": True, "message": "Proof submitted for admin review.", "proof": proof_metadata(proof)}, 200
+    return {"ok": True, "message": "Proof submitted for admin review.", "proof": proof_metadata(proof), "privacy_receipt": receipt}, 200

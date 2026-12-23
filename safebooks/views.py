@@ -28,6 +28,7 @@ from safebooks.services.bookkeeper_notification_service import (
     bookkeeper_session_end_reason,
 )
 from safebooks.services.bookkeeper_proof_service import proof_metadata, save_proof
+from safebooks.services.privacy_notice_service import PRIVACY_NOTICE_VERSION
 from safebooks.services.auth_service import (
     authenticate_google_bookkeeper,
     build_google_oauth_authorization_url,
@@ -599,6 +600,7 @@ def _build_auth_page_context(request, extra_context: dict | None = None) -> dict
         pending_two_factor = 0 < issued_at <= int(timezone.now().timestamp()) < issued_at + timeout
     context = {
         "google_oauth_configured": is_google_oauth_configured(),
+        "privacy_notice_version": PRIVACY_NOTICE_VERSION,
         "auth_feedback_message": str(request.GET.get("auth_message") or "").strip(),
         "auth_feedback_level": str(request.GET.get("auth_level") or "info").strip(),
         "pending_bookkeeper_two_factor": pending_two_factor,
@@ -902,6 +904,12 @@ def home_page_view(request):
     return render(request, "authentication/landing.html")
 
 
+@require_http_methods(["GET", "HEAD"])
+@never_cache
+def privacy_notice_page_view(request):
+    return render(request, "authentication/privacy_notice.html", {"privacy_notice_version": PRIVACY_NOTICE_VERSION})
+
+
 def login_page_view(request):
     if _get_session_admin(request):
         return redirect("admin_dashboard")
@@ -928,6 +936,7 @@ def login_page_view(request):
     return render(request, "authentication/login.html", _build_auth_page_context(request, feedback))
 
 
+@never_cache
 def signup_page_view(request):
     if _get_session_admin(request):
         return redirect("admin_dashboard")
@@ -1103,6 +1112,7 @@ def pending_approval_page_view(request):
     context = _build_user_context(request.bookkeeper_account)
     context["active_nav"] = ""
     context["verification_proof"] = proof_metadata(BookkeeperProof.objects.filter(bookkeeper=request.bookkeeper_account).first())
+    context["privacy_notice_version"] = PRIVACY_NOTICE_VERSION
     context["approval_rejected"] = request.bookkeeper_account.status == BookkeeperAccount.STATUS_REJECTED
     if context["approval_rejected"]:
         context["rejection_reason"] = request.bookkeeper_account.rejection_reason
@@ -1121,6 +1131,8 @@ def bookkeeper_proof_api_view(request):
         result, status = save_proof(
             request.bookkeeper_account.id, request.FILES.get("document"),
             request.POST.get("document_type"), request.POST.get("document_name"), request.POST.get("revision"),
+            privacy_consent=request.POST.get("privacy_consent") if len(request.POST.getlist("privacy_consent")) == 1 else None,
+            privacy_notice_version=request.POST.get("privacy_notice_version") if len(request.POST.getlist("privacy_notice_version")) == 1 else None,
         )
     except ValueError as error:
         return JsonResponse({"ok": False, "message": str(error)}, status=400)
