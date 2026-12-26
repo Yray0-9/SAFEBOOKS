@@ -3,6 +3,7 @@ from safebooks.tests.session_helpers import bind_authenticated_session
 import json
 from datetime import date
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.core import mail
 from django.test import TransactionTestCase
@@ -112,6 +113,153 @@ class FinancialRecordsApiTests(TransactionTestCase):
             ],
         }
 
+    def test_recorded_profit_loss_uses_entry_and_matching_period_scopes(self):
+        owner = self._create_bookkeeper("profit-owner")
+        client = self._create_client(bookkeeper=owner, suffix="profit-client")
+        other = self._create_bookkeeper("profit-other")
+        other_client = self._create_client(bookkeeper=other, suffix="profit-foreign")
+        for month, amount in ((1, "122000"), (2, "128000"), (3, "137500")):
+            self._create_record(bookkeeper=owner, client=client, year=2026, month=month,
+                                day=1, type_code="Sales", amount=Decimal(amount))
+        expenses = self._create_record(bookkeeper=owner, client=client, year=2026, month=3,
+                                       day=2, type_code="Expenses", frequency="quarterly", amount=Decimal("290500"))
+        self._create_record(bookkeeper=owner, client=client, year=2026, month=3,
+                            day=3, type_code="2551Q", amount=Decimal("5000"))
+        self._create_record(bookkeeper=other, client=other_client, year=2026, month=3,
+                            day=1, type_code="Expenses", amount=Decimal("999999"))
+        self._login_as(owner)
+        url = reverse("api_financial_records", kwargs={"client_id": client.id})
+
+        march = self.client.get(url, {"month": 3, "year": 2026}).json()
+        self.assertEqual(march["summary"]["total_amount"], "433000.00")
+        result = march["summary"]["recorded_profit_loss"]
+        self.assertEqual((result["amount"], result["outcome"], result["coverage_label"]),
+                         ("97000.00", "profit", "Jan–Mar 2026"))
+        self.assertEqual((result["sales_basis"], result["expenses_basis"]), ("387500.00", "290500.00"))
+        self.assertEqual(len(march["records"]), 3, "Only the selected month's entries belong in the table")
+        entry_results = {record["id"]: record["recorded_profit_loss"] for record in march["records"]}
+        self.assertEqual(entry_results[expenses.id]["reason"], "Sales not recorded")
+        self.assertTrue(all(result["amount"] is None for result in entry_results.values()))
+        self.assertEqual(march["records"][0]["recorded_profit_loss"]["status"], "no_sales_or_expenses")
+
+        january = self.client.get(url, {"month": 1, "year": 2026}).json()
+        comparison = january["summary"]["recorded_profit_loss"]
+        self.assertEqual(comparison["status"], "covered")
+        self.assertEqual(comparison["coverage_label"], "Jan–Mar 2026")
+        self.assertIsNone(comparison["amount"])
+        self.assertIsNone(comparison["sales_basis"])
+        self.assertEqual(len(january["records"]), 1)
+        self.assertEqual(self.client.get(url, {"month": "all"}).json()["summary"]["recorded_profit_loss"]["amount"], "97000.00")
+        expenses.refresh_from_db()
+        self.assertEqual(expenses.total_amount, Decimal("290500.00"))
+
+    def test_entry_result_and_period_result_refresh_after_write(self):
+        owner = self._create_bookkeeper("profit-write")
+        client = self._create_client(bookkeeper=owner, suffix="profit-write")
+        self._login_as(owner)
+        url = reverse("api_financial_records", kwargs={"client_id": client.id})
+        payload = {
+            "date": "2026-05-01", "frequency": "monthly", "line_items": [
+                {"type_code": "Sales", "description": "Sales", "amount": "99.99"},
+                {"type_code": "Expenses", "description": "Expenses", "amount": "100.00"},
+                {"type_code": "1701", "description": "Tax", "amount": "20.00"},
+            ],
+        }
+        created = self.client.post(url, json.dumps(payload), content_type="application/json")
+        self.assertEqual(created.status_code, 201, created.json())
+        self.assertEqual(created.json()["record"]["total_amount"], "219.99")
+        payload_result = self.client.get(url, {"month": 5, "year": 2026}).json()
+        entry = payload_result["records"][0]
+        self.assertEqual(entry["recorded_profit_loss"]["amount"], "-0.01")
+        self.assertEqual(payload_result["summary"]["recorded_profit_loss"]["outcome"], "loss")
+        payload["line_items"][0]["amount"] = "100.00"
+        payload["expected_revision"] = entry["revision"]
+        detail_url = reverse("api_financial_record_detail", kwargs={"client_id": client.id, "record_id": entry["id"]})
+        updated = self.client.put(detail_url, json.dumps(payload), content_type="application/json")
+        self.assertEqual(updated.status_code, 200, updated.json())
+        refreshed = self.client.get(url, {"month": 5, "year": 2026}).json()
+        self.assertEqual(refreshed["records"][0]["recorded_profit_loss"]["outcome"], "break_even")
+        self.assertEqual(refreshed["summary"]["recorded_profit_loss"]["amount"], "0.00")
+        deleted = self.client.delete(detail_url, json.dumps({"expected_revision": refreshed["records"][0]["revision"]}),
+                                     content_type="application/json")
+        self.assertEqual(deleted.status_code, 200, deleted.json())
+        empty = self.client.get(url, {"month": 5, "year": 2026}).json()
+        self.assertEqual(empty["summary"]["recorded_profit_loss"]["status"], "no_sales_or_expenses")
+        self.assertIsNone(empty["summary"]["recorded_profit_loss"]["amount"])
+
+    def test_comparison_limits_keep_selected_records_accessible(self):
+        owner = self._create_bookkeeper("profit-limit")
+        client = self._create_client(bookkeeper=owner, suffix="profit-limit")
+        self._create_record(bookkeeper=owner, client=client, year=2026, month=3,
+                            day=1, type_code="Sales", frequency="quarterly", amount=Decimal("10"))
+        self._create_record(bookkeeper=owner, client=client, year=2026, month=2,
+                            day=1, type_code="Expenses", amount=Decimal("5"))
+        self._login_as(owner)
+        with patch("safebooks.services.financial_record_service.MAX_TRANSACTION_DETAILS", 1):
+            response = self.client.get(reverse("api_financial_records", kwargs={"client_id": client.id}),
+                                       {"month": 3, "year": 2026})
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(len(result["records"]), 1)
+        self.assertEqual(result["summary"]["recorded_profit_loss"]["status"], "unavailable")
+        self.assertIsNone(result["summary"]["recorded_profit_loss"]["amount"])
+
+    def test_monthly_comparison_does_not_load_unrelated_record_amounts(self):
+        owner = self._create_bookkeeper("profit-narrow")
+        client = self._create_client(bookkeeper=owner, suffix="profit-narrow")
+        self._create_record(bookkeeper=owner, client=client, year=2026, month=3,
+                            day=1, type_code="Sales", amount=Decimal("10"))
+        self._create_record(bookkeeper=owner, client=client, year=2026, month=3,
+                            day=2, type_code="Expenses", amount=Decimal("4"))
+        self._create_record(bookkeeper=owner, client=client, year=2026, month=2,
+                            day=1, type_code="Sales", amount=Decimal("99"))
+        self._create_record(bookkeeper=owner, client=client, year=2026, month=5,
+                            day=1, type_code="2551Q", frequency="quarterly", amount=Decimal("99"))
+        self._login_as(owner)
+        with patch("safebooks.services.financial_record_service.MAX_TRANSACTION_DETAILS", 2):
+            response = self.client.get(reverse("api_financial_records", kwargs={"client_id": client.id}),
+                                       {"month": 3, "year": 2026})
+        self.assertEqual(response.status_code, 200)
+        result = response.json()["summary"]["recorded_profit_loss"]
+        self.assertEqual((result["amount"], result["coverage_label"]), ("6.00", "Mar 2026"))
+
+    def test_legacy_annual_comparison_uses_cross_year_coverage_and_rejects_crossing_anchors(self):
+        owner = self._create_bookkeeper("profit-annual")
+        client = self._create_client(bookkeeper=owner, suffix="profit-annual")
+        for year, months in ((2025, range(3, 13)), (2026, range(1, 3))):
+            for month in months:
+                self._create_record(bookkeeper=owner, client=client, year=year, month=month,
+                                    day=1, type_code="Sales", amount=Decimal("100"))
+        self._create_record(bookkeeper=owner, client=client, year=2026, month=2,
+                            day=2, type_code="Expenses", frequency="annually", amount=Decimal("200"))
+        self._login_as(owner)
+        url = reverse("api_financial_records", kwargs={"client_id": client.id})
+        ending = self.client.get(url, {"month": 2, "year": 2026}).json()["summary"]["recorded_profit_loss"]
+        self.assertEqual((ending["amount"], ending["coverage_label"]), ("1000.00", "Mar 2025–Feb 2026"))
+        prior = self.client.get(url, {"month": 12, "year": 2025}).json()["summary"]["recorded_profit_loss"]
+        self.assertEqual((prior["status"], prior["coverage_label"]), ("covered", "Mar 2025–Feb 2026"))
+        self._create_record(bookkeeper=owner, client=client, year=2026, month=4,
+                            day=1, type_code="Sales", frequency="quarterly", amount=Decimal("100"))
+        crossing = self.client.get(url, {"month": 2, "year": 2026}).json()["summary"]["recorded_profit_loss"]
+        self.assertEqual((crossing["status"], crossing["reason"]), ("incomplete", "Different covered periods"))
+        self.assertIsNone(crossing["amount"])
+
+    def test_earlier_month_detects_a_later_overlapping_annual_anchor(self):
+        owner = self._create_bookkeeper("profit-crossing")
+        client = self._create_client(bookkeeper=owner, suffix="profit-crossing")
+        self._create_record(bookkeeper=owner, client=client, year=2026, month=12,
+                            day=1, type_code="Sales", frequency="annually", amount=Decimal("1000"))
+        self._create_record(bookkeeper=owner, client=client, year=2026, month=12,
+                            day=2, type_code="Expenses", frequency="annually", amount=Decimal("400"))
+        self._create_record(bookkeeper=owner, client=client, year=2027, month=11,
+                            day=1, type_code="Sales", frequency="annually", amount=Decimal("100"))
+        self._login_as(owner)
+        url = reverse("api_financial_records", kwargs={"client_id": client.id})
+        for month in (1, 12):
+            result = self.client.get(url, {"month": month, "year": 2026}).json()["summary"]["recorded_profit_loss"]
+            self.assertEqual((result["status"], result["reason"]), ("incomplete", "Different covered periods"))
+            self.assertIsNone(result["amount"])
+
     def test_separate_coverage_survives_create_edit_copy_and_report(self):
         owner = self._create_bookkeeper("coverage")
         ledger = self._create_client(bookkeeper=owner, suffix="coverage")
@@ -127,9 +275,12 @@ class FinancialRecordsApiTests(TransactionTestCase):
         record = created.json()["record"]
         self.assertEqual(record["total_amount"], "80500.00")
         self.assertEqual([line["coverage_frequency"] for line in record["line_items"]], ["monthly", "quarterly", None])
-        self.assertIn("mixed financial entry", mail.outbox[-1].body)
-        self.assertIn("Monthly", mail.outbox[-1].alternatives[0].content)
-        self.assertIn("Quarterly", mail.outbox[-1].alternatives[0].content)
+        self.assertIn("Profit / Loss unavailable", mail.outbox[-1].body)
+        self.assertIn("Incomplete Sales coverage", mail.outbox[-1].body)
+        self.assertIn("Sales — Saved sales: PHP 75,000.00 (Mar 2026)", mail.outbox[-1].body)
+        self.assertIn("Expenses — Saved expenses: PHP 5,000.00 (Jan–Mar 2026)", mail.outbox[-1].body)
+        self.assertIn("Mar 2026", mail.outbox[-1].alternatives[0].content)
+        self.assertIn("Jan–Mar 2026", mail.outbox[-1].alternatives[0].content)
         detail = reverse("api_financial_record_detail", kwargs={"client_id": ledger.id, "record_id": record["id"]})
         update = {"date": record["date"], "expected_revision": record["revision"], "line_items": [
             {**line, "client_line_id": str(line["id"])} for line in record["line_items"]
@@ -616,8 +767,93 @@ class FinancialRecordsApiTests(TransactionTestCase):
         self.assertIn("SafeBooks record update for April 2026", email.subject)
         self.assertIn(owner.full_name, email.body)
         self.assertIn(client.client_name, email.body)
-        self.assertIn("Total recorded amount: PHP 1,120.00", email.body)
+        self.assertIn("Profit / Loss unavailable", email.body)
+        self.assertIn("Recorded Sales: PHP 1,000.00", email.body)
+        self.assertIn("Recorded Expenses: Not recorded", email.body)
+        self.assertIn("Expenses not recorded", email.body)
+        self.assertIn("PHP 120.00", email.body)
+        self.assertNotIn("PHP 1,120.00", email.body)
         self.assertIn("Transactions recorded: 2", email.body)
+        self.assertEqual(len(email.alternatives), 1)
+        html = email.alternatives[0].content
+        self.assertIn("Profit / Loss unavailable", html)
+        self.assertIn("Not recorded", html)
+        self.assertNotIn("TOTAL RECORDED AMOUNT", html)
+
+    def test_client_email_uses_the_complete_owned_quarter_and_new_entry_details(self):
+        owner = self._create_bookkeeper("email-quarter")
+        client = self._create_client(bookkeeper=owner, suffix="email-quarter")
+        other = self._create_bookkeeper("email-foreign")
+        other_client = self._create_client(bookkeeper=other, suffix="email-foreign")
+        for month, amount in ((1, "122000"), (2, "128000"), (3, "137500")):
+            self._create_record(bookkeeper=owner, client=client, year=2026, month=month, day=1,
+                                type_code="Sales", amount=Decimal(amount))
+        self._create_record(bookkeeper=other, client=other_client, year=2026, month=3, day=1,
+                            type_code="Sales", amount=Decimal("999999"))
+        self._login_as(owner)
+        url = reverse("api_financial_records", kwargs={"client_id": client.id})
+        mail.outbox = []
+        response = self.client.post(url, json.dumps({
+            "date": "2026-03-31", "frequency": "monthly", "line_items": [
+                {"type_code": "Expenses", "description": "Quarter expenses", "amount": "290500.00", "coverage_frequency": "quarterly"},
+                {"type_code": "2551Q", "description": "Recorded tax", "amount": "5000.00"},
+            ],
+        }), content_type="application/json")
+        self.assertEqual(response.status_code, 201, response.json())
+        self.assertEqual(len(mail.outbox), 1)
+        email = mail.outbox[0]
+        self.assertEqual(email.to, [client.email])
+        self.assertIn("Financial summary — Jan–Mar 2026", email.body)
+        self.assertIn("Recorded Profit: PHP 97,000.00", email.body)
+        self.assertIn("Recorded Sales: PHP 387,500.00", email.body)
+        self.assertIn("Recorded Expenses: PHP 290,500.00", email.body)
+        self.assertIn("Expenses — Quarter expenses: PHP 290,500.00 (Jan–Mar 2026)", email.body)
+        self.assertIn("2551Q — Recorded tax: PHP 5,000.00", email.body)
+        self.assertNotIn("Line item", email.body, "Only the new entry's individual details are emailed")
+        self.assertNotIn("999,999", email.body)
+        html = email.alternatives[0].content
+        for value in ("Recorded Profit", "PHP 97,000.00", "PHP 387,500.00", "PHP 290,500.00", "Jan–Mar 2026", "NEW ENTRY DETAILS", "PHP 5,000.00"):
+            self.assertIn(value, html)
+        self.assertNotIn("PHP 295,500.00", html)
+        self.assertNotIn("999,999", html)
+        summary = self.client.get(url, {"month": 3, "year": 2026}).json()["summary"]["recorded_profit_loss"]
+        self.assertEqual(summary["amount"], "97000.00")
+
+    def test_client_email_handles_loss_break_even_tax_only_and_earlier_coverage(self):
+        owner = self._create_bookkeeper("email-outcomes")
+        client = self._create_client(bookkeeper=owner, suffix="email-outcomes")
+        self._login_as(owner)
+        url = reverse("api_financial_records", kwargs={"client_id": client.id})
+
+        def save(month, lines):
+            mail.outbox = []
+            result = self.client.post(url, json.dumps({
+                "date": f"2026-{month:02d}-01", "frequency": "monthly", "line_items": lines,
+            }), content_type="application/json")
+            self.assertEqual(result.status_code, 201, result.json())
+            self.assertEqual(len(mail.outbox), 1)
+            return mail.outbox[0]
+
+        def line(code, amount, coverage=None):
+            return {"type_code": code, "description": code, "amount": amount, "coverage_frequency": coverage}
+
+        loss = save(4, [line("Sales", "50.00"), line("Expenses", "75.01"), line("1701", "20.00")])
+        self.assertIn("Recorded Loss: PHP -25.01", loss.body)
+        self.assertIn("#b4232f", loss.alternatives[0].content)
+        break_even = save(5, [line("Sales", "0.00"), line("Expenses", "0.00")])
+        self.assertIn("Break-even: PHP 0.00", break_even.body)
+        self.assertIn("Break-even", break_even.alternatives[0].content)
+        tax_only = save(7, [line("2551Q", "50.00")])
+        self.assertIn("No Sales or Expenses have been recorded", tax_only.body)
+        self.assertIn("Profit / Loss unavailable", tax_only.body)
+        self.assertNotIn("PHP 0.00", tax_only.body)
+        self.assertIn("PHP 50.00", tax_only.alternatives[0].content)
+        save(9, [line("Sales", "1000.00", "quarterly"), line("Expenses", "500.00", "quarterly")])
+        earlier = save(8, [line("Sales", "50.00", "monthly")])
+        self.assertIn("Financial summary — Jul–Sep 2026", earlier.body)
+        self.assertIn("This entry falls within a broader covered period", earlier.body)
+        self.assertNotIn("Recorded Profit:", earlier.body)
+        self.assertNotIn("PHP 550.00", earlier.alternatives[0].content)
 
     def test_creating_financial_record_skips_client_email_when_email_is_missing(self):
         owner = self._create_bookkeeper("owner-email-skip")

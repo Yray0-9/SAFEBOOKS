@@ -39,3 +39,13 @@ Arkie    Add a data privacy statement      Added the draft Privacy Notice and co
                                            registration and proof consent through browser
                                            and server tests. The notice remains a draft
                                            pending final policy confirmation.
+
+Arkie    Show the client's profit or       Replaced combined transaction totals in the
+         loss for each period in the       Financial Records and Dashboard displays with
+         financial records and email       recorded profit or loss. The calculation deducts
+         notifications.                    recorded Expenses from Sales for matching periods.
+                                           Client emails show the covered period, financial
+                                           result, and newly recorded transaction details.
+                                           Tax amounts remain separate, and incomplete
+                                           records are clearly identified. Verified the
+                                           calculation, worksheet, and email workflow.

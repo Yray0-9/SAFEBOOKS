@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.db import connection
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -261,6 +262,51 @@ class DashboardSummaryApiTests(TestCase):
             for day in range(7, 2, -1)
         ]
         self.assertEqual(recent_dates, expected_dates)
+
+    def test_recent_entries_share_the_financial_record_entry_result(self):
+        owner = self._create_bookkeeper("recorded-result")
+        client = self._create_client(bookkeeper=owner, tin_suffix="recorded-result", remarks=Client.REMARK_ACTIVE)
+        record = self._create_record(bookkeeper=owner, client=client, entry_date=date(2026, 3, 1), amount=Decimal("5000"))
+        FinancialRecordLine.objects.create(record=record, type_code="Sales", description="Sales", amount=100000,
+                                           coverage_frequency="quarterly")
+        FinancialRecordLine.objects.create(record=record, type_code="Expenses", description="Expenses", amount=70000,
+                                           coverage_frequency="quarterly")
+        FinancialRecord.objects.filter(pk=record.pk).update(total_amount=175000)
+        self._create_record(bookkeeper=owner, client=client, entry_date=date(2026, 3, 2), amount=Decimal("100"))
+        self._login_as(owner)
+
+        dashboard = self.client.get(reverse("api_dashboard_summary")).json()["recent_entries"]
+        records = self.client.get(reverse("api_financial_records", kwargs={"client_id": client.id}),
+                                  {"month": 3, "year": 2026}).json()["records"]
+        self.assertEqual(dashboard[1]["recorded_profit_loss"], records[1]["recorded_profit_loss"])
+        self.assertEqual(dashboard[1]["recorded_profit_loss"]["amount"], "30000.00")
+        self.assertEqual(dashboard[1]["recorded_profit_loss"]["coverage_label"], "Jan–Mar 2026")
+        self.assertEqual(dashboard[1]["total_amount"], "175000.00")
+        self.assertEqual(dashboard[0]["recorded_profit_loss"]["status"], "no_sales_or_expenses")
+        self.assertIsNone(dashboard[0]["recorded_profit_loss"]["amount"])
+
+    def test_recent_comparison_failure_keeps_dashboard_data_available(self):
+        owner = self._create_bookkeeper("recent-result-failure")
+        client = self._create_client(bookkeeper=owner, tin_suffix="recent-result-failure", remarks=Client.REMARK_ACTIVE)
+        self._create_record(bookkeeper=owner, client=client, entry_date=date(2026, 3, 1), amount=Decimal("20"))
+        self._login_as(owner)
+
+        def fail_read(*args, **kwargs):
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT nonexistent_recent_comparison_column FROM financial_records")
+
+        with patch("safebooks.services.dashboard_service.bounded_list", side_effect=fail_read), self.assertLogs(
+            "safebooks.services.dashboard_service", level="WARNING",
+        ) as logs:
+            response = self.client.get(reverse("api_dashboard_summary"))
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["metrics"]["total_clients"], 1)
+        self.assertEqual(len(result["recent_client_activity"]), 1)
+        self.assertEqual(result["recent_entries"][0]["total_amount"], "20.00")
+        self.assertEqual(result["recent_entries"][0]["recorded_profit_loss"]["status"], "unavailable")
+        self.assertIsNone(result["recent_entries"][0]["recorded_profit_loss"]["amount"])
+        self.assertNotIn("nonexistent_recent_comparison_column", " ".join(logs.output))
 
     def test_dashboard_summary_includes_deadline_metrics_and_days_remaining(self):
         today = timezone.localdate()

@@ -1,9 +1,13 @@
+import logging
 from decimal import Decimal
 
+from django.db import DatabaseError, transaction
 from django.db.models import Count, Max, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from safebooks.models import Client, FinancialRecord, FinancialRecordLine, Period
+from safebooks.services.recorded_profit_loss_service import recorded_entry_profit_loss, unavailable_recorded_result
+from safebooks.services.workload_limits import MAX_TRANSACTION_DETAILS, WorkloadLimitExceeded, bounded_list
 
 
 MONTH_NUMBER_TO_NAME = dict(Period.MONTH_CHOICES)
@@ -12,6 +16,7 @@ FREQUENCY_INTERVALS = {
     FinancialRecord.FREQUENCY_QUARTERLY: 3,
     FinancialRecord.FREQUENCY_ANNUALLY: 12,
 }
+logger = logging.getLogger(__name__)
 
 
 def _month_label(month_number: int) -> str:
@@ -22,7 +27,7 @@ def _period_label(month_number: int, year_number: int) -> str:
     return f"{_month_label(month_number)} {year_number}"
 
 
-def _serialize_recent_entry(record: FinancialRecord) -> dict:
+def _serialize_recent_entry(record: FinancialRecord, recorded_result) -> dict:
     return {
         "client_id": record.client_id,
         "client_name": record.client.client_name,
@@ -31,6 +36,7 @@ def _serialize_recent_entry(record: FinancialRecord) -> dict:
         "entry_date": record.entry_date.isoformat() if record.entry_date else "",
         "period": _period_label(record.period.month, record.period.year),
         "total_amount": str(record.total_amount or Decimal("0.00")),
+        "recorded_profit_loss": recorded_result,
     }
 
 
@@ -199,12 +205,28 @@ def get_dashboard_summary_for_bookkeeper(bookkeeper) -> dict:
     ]
 
     recent_entries = list(
-        FinancialRecord.objects.filter(bookkeeper=bookkeeper)
+        FinancialRecord.objects.filter(bookkeeper=bookkeeper, client__bookkeeper=bookkeeper)
         .select_related("client", "period")
         .order_by("-entry_date", "-id")[:5]
     )
 
-    recent_entries_payload = [_serialize_recent_entry(record) for record in recent_entries]
+    lines_by_entry = {record.id: [] for record in recent_entries}
+    try:
+        with transaction.atomic():
+            recent_lines = bounded_list(FinancialRecordLine.objects.filter(
+                record_id__in=lines_by_entry, record__bookkeeper=bookkeeper,
+            ).only("record_id", "type_code", "amount", "coverage_frequency").order_by("sort_order", "id"),
+                MAX_TRANSACTION_DETAILS, "recent entry details")
+    except WorkloadLimitExceeded:
+        recent_results = dict.fromkeys(lines_by_entry, unavailable_recorded_result("Too many details to calculate this entry"))
+    except DatabaseError as error:
+        logger.warning("Recent entry comparisons unavailable (%s).", type(error).__name__)
+        recent_results = dict.fromkeys(lines_by_entry, unavailable_recorded_result("Unable to calculate this entry. Reload to retry."))
+    else:
+        for line in recent_lines:
+            lines_by_entry[line.record_id].append(line)
+        recent_results = {record.id: recorded_entry_profit_loss(record, lines_by_entry[record.id]) for record in recent_entries}
+    recent_entries_payload = [_serialize_recent_entry(record, recent_results[record.id]) for record in recent_entries]
 
     total_clients = len(clients)
     total_active_clients = len(recent_client_activity)

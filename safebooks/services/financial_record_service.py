@@ -10,6 +10,11 @@ from django.utils import timezone
 from safebooks.models import BookkeeperAuditLog, Client, FinancialRecord, FinancialRecordLine, Period
 from safebooks.services.bookkeeper_audit_service import record_bookkeeper_audit
 from safebooks.services.client_service import serialize_client
+from safebooks.services.recorded_profit_loss_service import (
+    MAX_RECORDED_COVERAGE_MONTHS, build_recorded_profit_loss, recorded_comparison_rows,
+    recorded_comparison_window, recorded_entry_profit_loss,
+    recorded_result_summary, unavailable_recorded_result,
+)
 from safebooks.services.worksheet_report_service import build_worksheet_net_sales
 from safebooks.services.workload_limits import (
     MAX_RECORDS, MAX_TRANSACTION_DETAILS, WorkloadLimitExceeded, bounded_list, workload_error,
@@ -400,6 +405,72 @@ def _build_summary(records):
     }
 
 
+def recorded_period_profit_loss(bookkeeper, client, records, month, year):
+    """Calculate a comparison without expanding the entry list's selected month.
+
+    Discover broader saved coverage with bounded distinct metadata first. Load
+    monetary details only for the connected comparison ending in this month.
+    """
+    rows = [row for record in records for row in recorded_comparison_rows(record, _record_line_items(record))]
+    if month == "all":
+        return recorded_result_summary(build_recorded_profit_loss(rows))
+
+    selected = date(year, month, 1)
+    selected_key = selected.strftime("%Y-%m")
+    index = year * 12 + month - 1
+    reach = MAX_RECORDED_COVERAGE_MONTHS - 1
+    # Include anchors that could overlap even the latest possible valid ending
+    # month. Any connected interval wider than a saved annual line is incomplete.
+    start_year, start_month = divmod(index - reach, 12)
+    end_year, end_month = divmod(index + 2 * reach + 1, 12)
+    other_lines = FinancialRecordLine.objects.filter(
+        record__bookkeeper=bookkeeper, record__client=client,
+    ).exclude(record__period__year=year, record__period__month=month)
+    broad_frequencies = (FinancialRecord.FREQUENCY_QUARTERLY, FinancialRecord.FREQUENCY_ANNUALLY)
+    try:
+        anchors = bounded_list(other_lines.filter(
+            record__entry_date__gte=date(start_year, start_month + 1, 1),
+            record__entry_date__lt=date(end_year, end_month + 1, 1),
+        ).filter(
+            Q(coverage_frequency__in=broad_frequencies)
+            | ((Q(coverage_frequency__isnull=True) | Q(coverage_frequency="")) & Q(record__frequency__in=broad_frequencies))
+        ).order_by().values_list(
+            "record__entry_date__year", "record__entry_date__month", "type_code", "coverage_frequency", "record__frequency",
+        ).distinct(), MAX_TRANSACTION_DETAILS, "comparison coverage anchors")
+        anchor_rows = [
+            {"entry_date": f"{anchor_year:04d}-{anchor_month:02d}-01", "type_code": code,
+             "coverage_frequency": coverage, "frequency": frequency}
+            for anchor_year, anchor_month, code, coverage, frequency in anchors
+        ]
+        window_start, window_end, coverage_label = recorded_comparison_window(selected, rows + anchor_rows)
+        window_months = (window_end.year - window_start.year) * 12 + window_end.month - window_start.month + 1
+        if window_months > MAX_RECORDED_COVERAGE_MONTHS:
+            return unavailable_recorded_result("Different covered periods", "incomplete")
+        if window_end > selected:
+            return {**unavailable_recorded_result("See the ending month for this comparison", "covered"),
+                    "coverage_label": coverage_label, "coverage_start": window_start.strftime("%Y-%m"),
+                    "coverage_end": window_end.strftime("%Y-%m")}
+        if window_start == selected:
+            return recorded_result_summary(build_recorded_profit_loss(rows), selected_key)
+
+        # The extra read shares the existing per-request detail and record budgets.
+        nearby = bounded_list(other_lines.filter(
+            record__entry_date__gte=window_start, record__entry_date__lt=selected,
+        ).order_by("record_id", "sort_order", "id").values(
+            "record_id", "record__entry_date", "record__frequency", "type_code", "coverage_frequency", "amount",
+        ), MAX_TRANSACTION_DETAILS - len(rows), "comparison details")
+        if len(records) + len({line["record_id"] for line in nearby}) > MAX_RECORDS:
+            raise WorkloadLimitExceeded("Comparison record limit exceeded.")
+    except WorkloadLimitExceeded:
+        return unavailable_recorded_result("Too many related records to calculate this comparison")
+    rows.extend({
+        "entry_date": line["record__entry_date"].isoformat(),
+        "type_code": line["type_code"], "amount": str(line["amount"]),
+        "coverage_frequency": line["coverage_frequency"], "frequency": line["record__frequency"],
+    } for line in nearby)
+    return recorded_result_summary(build_recorded_profit_loss(rows), selected_key)
+
+
 def _resolve_client_for_bookkeeper(bookkeeper, client_id, *, for_update=False):
     clients = Client.objects.filter(id=client_id, bookkeeper=bookkeeper)
     if for_update:
@@ -544,6 +615,13 @@ def list_records_for_client_period(bookkeeper, client_id: int, month_value=None,
             .distinct()
         )
 
+    summary = _build_summary(records)
+    try:
+        summary["recorded_profit_loss"] = recorded_period_profit_loss(bookkeeper, client, records, month, year)
+    except DatabaseError as error:
+        logger.warning("Recorded comparison unavailable (%s).", type(error).__name__)
+        summary["recorded_profit_loss"] = unavailable_recorded_result("Unable to calculate the comparison. Reload to retry.")
+
     return {
         "ok": True,
         "client": _serialize_client(client),
@@ -553,7 +631,7 @@ def list_records_for_client_period(bookkeeper, client_id: int, month_value=None,
             "year": year,
         },
         "records": [_serialize_record_with_activity(record, latest_entry) for record in records],
-        "summary": _build_summary(records),
+        "summary": summary,
         "has_any_records": has_any_records,
         "prior_frequencies": prior_frequencies,
     }
@@ -561,7 +639,9 @@ def list_records_for_client_period(bookkeeper, client_id: int, month_value=None,
 
 def _serialize_record_with_activity(record, latest_entry):
     record.client_latest_entry = latest_entry
-    return _serialize_record(record)
+    serialized = _serialize_record(record)
+    serialized["recorded_profit_loss"] = recorded_entry_profit_loss(record, _record_line_items(record))
+    return serialized
 
 
 def get_last_record_for_client_period(
@@ -731,6 +811,25 @@ def list_transactions_for_client_range(bookkeeper, client_id: int, date_from_val
     }
 
 
+def _capture_client_email_result(bookkeeper, client, period, record):
+    """Snapshot the saved-period comparison while the owned client lock is held."""
+    try:
+        from safebooks.services.client_notification_service import client_record_email_skip_reason
+        if client_record_email_skip_reason(record):
+            return None
+        # A failure in this optional read must roll back its savepoint only.
+        with transaction.atomic():
+            records = _load_bounded_records(FinancialRecord.objects.filter(
+                bookkeeper=bookkeeper, client=client, period=period,
+            ).order_by("-entry_date", "-id"))
+            return recorded_period_profit_loss(bookkeeper, client, records, period.month, period.year)
+    except WorkloadLimitExceeded:
+        return unavailable_recorded_result("Too many related records to calculate this comparison")
+    except Exception as error:
+        logger.warning("Client email comparison unavailable (%s).", type(error).__name__)
+        return unavailable_recorded_result("The period result was unavailable when this entry was saved")
+
+
 @_financial_write
 def create_record_for_client_period(bookkeeper, client_id: int, data: dict) -> dict:
     client, error_response = _resolve_client_for_bookkeeper(bookkeeper, client_id, for_update=True)
@@ -816,11 +915,12 @@ def create_record_for_client_period(bookkeeper, client_id: int, data: dict) -> d
     _audit_record(bookkeeper, client, record, BookkeeperAuditLog.ACTION_RECORD_CREATED)
     refreshed_record = FinancialRecord.objects.filter(id=record.id).select_related("bookkeeper", "client", "period").prefetch_related("line_items").get()
     from safebooks.services.client_notification_service import send_financial_record_created_email
+    email_result = _capture_client_email_result(bookkeeper, client, period, refreshed_record)
     email_notification = {"sent": False, "skipped": False, "reason": "Email delivery is pending commit."}
 
     def notify_after_commit():
         try:
-            email_notification.update(send_financial_record_created_email(refreshed_record))
+            email_notification.update(send_financial_record_created_email(refreshed_record, period_result=email_result))
         except Exception as error:
             # A notification failure must never turn a committed save into a failed save.
             logger.warning("Financial notification failed (%s).", type(error).__name__)

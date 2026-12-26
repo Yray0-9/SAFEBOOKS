@@ -251,6 +251,61 @@ class FinancialReliabilityTests(TransactionTestCase):
         self.assertEqual(FinancialRecord.objects.count(), 1)
         self.assertEqual(BookkeeperAuditLog.objects.count(), 1)
 
+    def test_email_period_comparison_is_captured_at_each_save_before_delivery(self):
+        with transaction.atomic():
+            first = service.create_record_for_client_period(self.owner, self.ledger.id, self.payload())
+            second = service.create_record_for_client_period(self.owner, self.ledger.id, self.payload(line_items=[
+                {"type_code": "Expenses", "description": "Additional expense", "amount": "120.00"},
+            ]))
+            self.assertTrue(first["ok"])
+            self.assertTrue(second["ok"])
+            self.assertEqual(mail.outbox, [])
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertIn("Recorded Profit: PHP 113.46", mail.outbox[0].body)
+        self.assertIn("Recorded Loss: PHP -6.54", mail.outbox[1].body)
+        self.assertNotIn("Additional expense", mail.outbox[0].body)
+        self.assertIn("Additional expense", mail.outbox[1].body)
+        self.assertIn("Recorded Expenses: PHP 130.00", mail.outbox[1].body)
+
+    def test_email_comparison_database_failure_does_not_rollback_the_saved_record(self):
+        def unavailable_read(*args, **kwargs):
+            # A real SQL error exercises savepoint recovery on PostgreSQL as well as SQLite.
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT nonexistent_comparison_column FROM financial_records")
+
+        with patch.object(service, "_load_bounded_records", side_effect=unavailable_read), self.assertLogs(
+            "safebooks.services.financial_record_service", level="WARNING",
+        ) as logs:
+            response = self.client.post(self.list_url, json.dumps(self.payload()), content_type="application/json")
+        self.assertEqual(response.status_code, 201, response.json())
+        self.assertTrue(response.json()["client_email_notification"]["sent"])
+        self.assertEqual(FinancialRecord.objects.count(), 1)
+        self.assertEqual(BookkeeperAuditLog.objects.count(), 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("Profit / Loss unavailable", mail.outbox[0].body)
+        self.assertIn("The period result was unavailable when this entry was saved", mail.outbox[0].body)
+        self.assertNotIn("nonexistent_comparison_column", " ".join(logs.output) + mail.outbox[0].body)
+
+    def test_email_html_render_failure_keeps_the_correct_plain_text_summary(self):
+        with patch("safebooks.services.client_notification_service.render_to_string", side_effect=RuntimeError("Synthetic template error")):
+            response = self.client.post(self.list_url, json.dumps(self.payload()), content_type="application/json")
+        self.assertEqual(response.status_code, 201, response.json())
+        self.assertTrue(response.json()["client_email_notification"]["sent"])
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].alternatives, [])
+        self.assertIn("Recorded Profit: PHP 113.46", mail.outbox[0].body)
+        self.assertIn("Recorded Expenses: PHP 10.00", mail.outbox[0].body)
+
+    def test_email_eligibility_failure_cannot_prevent_a_valid_financial_save(self):
+        with patch("safebooks.services.client_notification_service.client_record_email_skip_reason",
+                   side_effect=RuntimeError("Synthetic eligibility failure")):
+            response = self.client.post(self.list_url, json.dumps(self.payload()), content_type="application/json")
+        self.assertEqual(response.status_code, 201, response.json())
+        self.assertFalse(response.json()["client_email_notification"]["sent"])
+        self.assertEqual(FinancialRecord.objects.count(), 1)
+        self.assertEqual(BookkeeperAuditLog.objects.count(), 1)
+        self.assertEqual(mail.outbox, [])
+
     def test_unexpected_email_exception_does_not_report_a_committed_save_as_failed(self):
         with patch("safebooks.services.client_notification_service.send_financial_record_created_email", side_effect=RuntimeError("Synthetic email failure")):
             response = self.client.post(self.list_url, json.dumps(self.payload()), content_type="application/json")

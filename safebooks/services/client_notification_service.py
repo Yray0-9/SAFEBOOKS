@@ -7,6 +7,7 @@ from django.template.loader import render_to_string
 
 from safebooks.models import FinancialRecord, Period
 from safebooks.services.email_delivery_service import email_count_confirmed, preview_only_email_backend
+from safebooks.services.recorded_profit_loss_service import recorded_line_coverage_label
 
 
 logger = logging.getLogger(__name__)
@@ -21,11 +22,6 @@ def _format_money(value) -> str:
     return f"PHP {amount.quantize(Decimal('0.01')):,.2f}"
 
 
-def _format_frequency(value: str) -> str:
-    labels = dict(FinancialRecord.FREQUENCY_CHOICES)
-    return labels.get(value, str(value or "").title() or "Monthly")
-
-
 def _period_label(record: FinancialRecord) -> str:
     period = getattr(record, "period", None)
     if period:
@@ -38,33 +34,65 @@ def _period_label(record: FinancialRecord) -> str:
     return "the selected period"
 
 
-def send_financial_record_created_email(record: FinancialRecord) -> dict:
+def client_record_email_skip_reason(record: FinancialRecord) -> str:
     if not getattr(settings, "SAFEBOOKS_CLIENT_RECORD_EMAILS_ENABLED", True):
-        return {
-            "sent": False,
-            "skipped": True,
-            "reason": "Client record email notifications are disabled.",
-        }
+        return "Client record email notifications are disabled."
+    if not getattr(record.bookkeeper, "client_record_email_notifications_enabled", True):
+        return "Client email notifications are turned off in Settings."
+    if not str(getattr(record.client, "email", "") or "").strip():
+        return "Client email is not provided."
+    if preview_only_email_backend():
+        return "The local email backend does not send emails to inboxes."
+    return ""
+
+
+def _financial_summary_context(period_result, period_label):
+    result = period_result or {}
+    status = result.get("status")
+    outcome = result.get("outcome")
+    outcome_styles = {
+        "profit": ("Recorded Profit", "#14764e"),
+        "loss": ("Recorded Loss", "#b4232f"),
+        "break_even": ("Break-even", "#1e3a8a"),
+    }
+    calculated = status == "calculated" and result.get("amount") is not None and outcome in outcome_styles
+    if calculated:
+        label, color = outcome_styles[outcome]
+        amount = _format_money(result["amount"])
+        explanation = "Sales less Expenses. Tax forms appear in the entry details when recorded."
+    else:
+        label, color, amount = "Profit / Loss unavailable", "#475569", ""
+        if status == "covered":
+            explanation = "This entry falls within a broader covered period. Contact your bookkeeper for the full-period result."
+        elif status == "no_sales_or_expenses":
+            explanation = "No Sales or Expenses have been recorded for this period."
+        elif status == "incomplete":
+            explanation = f"{result.get('reason') or 'Incomplete Sales or Expenses coverage'}. A result requires matching recorded Sales and Expenses."
+        else:
+            explanation = "The period result was unavailable when this entry was saved. Contact your bookkeeper for the summary."
+
+    return {
+        "coverage_label": result.get("coverage_label") or period_label,
+        "result_label": label,
+        "result_color": color,
+        "result_amount": amount,
+        "result_explanation": explanation,
+        "show_basis": calculated or (status == "incomplete" and any(
+            result.get(field) is not None for field in ("sales_basis", "expenses_basis")
+        )),
+        "sales_formatted": _format_money(result["sales_basis"]) if result.get("sales_basis") is not None else "Not recorded",
+        "expenses_formatted": _format_money(result["expenses_basis"]) if result.get("expenses_basis") is not None else "Not recorded",
+    }
+
+
+def send_financial_record_created_email(record: FinancialRecord, *, period_result=None) -> dict:
+    skip_reason = client_record_email_skip_reason(record)
+    if skip_reason:
+        return {"sent": False, "skipped": True, "reason": skip_reason}
 
     bookkeeper = record.bookkeeper
-    if not getattr(bookkeeper, "client_record_email_notifications_enabled", True):
-        return {
-            "sent": False,
-            "skipped": True,
-            "reason": "Client email notifications are turned off in Settings.",
-        }
-
     client = record.client
-    recipient_email = str(getattr(client, "email", "") or "").strip()
-    if not recipient_email:
-        return {
-            "sent": False,
-            "skipped": True,
-            "reason": "Client email is not provided.",
-        }
-
-    if preview_only_email_backend():
-        return {"sent": False, "skipped": True, "reason": "The local email backend does not send emails to inboxes."}
+    recipient_email = str(client.email).strip()
 
     bookkeeper_name = (
         str(getattr(bookkeeper, "full_name", "") or "").strip()
@@ -74,8 +102,7 @@ def send_financial_record_created_email(record: FinancialRecord) -> dict:
     bookkeeper_email = str(getattr(bookkeeper, "email", "") or "").strip()
     client_name = str(getattr(client, "client_name", "") or "Client").strip()
     period_label = _period_label(record)
-    frequency_label = _format_frequency(record.frequency)
-    total_amount_formatted = _format_money(record.total_amount)
+    summary = _financial_summary_context(period_result, period_label)
 
     entry_date_formatted = (
         record.entry_date.strftime("%B %d, %Y")
@@ -86,15 +113,10 @@ def send_financial_record_created_email(record: FinancialRecord) -> dict:
     # Financial saves supply a prefetched, ordered snapshot before commit.
     line_items_qs = list(record.line_items.all())
     line_item_count = len(line_items_qs)
-    amount_lines = [item for item in line_items_qs if item.type_code.strip().lower() in {"sales", "expenses"}]
-    if any(item.coverage_frequency is not None for item in amount_lines):
-        coverages = {item.coverage_frequency or record.frequency for item in amount_lines}
-        frequency_label = _format_frequency(next(iter(coverages))) if len(coverages) == 1 else "Mixed"
-
     line_items_data = [
         {
             "description": item.description,
-            "coverage_label": _format_frequency(item.coverage_frequency) if item.coverage_frequency else "",
+            "coverage_label": recorded_line_coverage_label(record, item),
             "type_code": item.type_code,
             "amount": _format_money(item.amount),
         }
@@ -103,17 +125,32 @@ def send_financial_record_created_email(record: FinancialRecord) -> dict:
 
     subject = f"SafeBooks record update for {period_label}"
 
-    # Plain text fallback message ensuring strict backward compatibility and unit-test compliance
-    message = (
-        f"Hello {client_name},\n\n"
-        "This is a SafeBooks update for your financial records.\n\n"
-        f"{bookkeeper_name} recorded a {frequency_label.lower()} financial entry for {period_label}.\n"
-        f"Entry date: {entry_date_formatted}\n"
-        f"Total recorded amount: {total_amount_formatted}\n"
-        f"Transactions recorded: {line_item_count}\n\n"
-        "Please contact your bookkeeper if you need to review the details.\n\n"
-        "SafeBooks"
-    )
+    # Both email formats use the same immutable period snapshot and new-entry details.
+    summary_lines = [f"Financial summary — {summary['coverage_label']}"]
+    if summary["result_amount"]:
+        summary_lines.append(f"{summary['result_label']}: {summary['result_amount']}")
+    else:
+        summary_lines.append(summary["result_label"])
+    if summary["show_basis"]:
+        summary_lines.extend([
+            f"Recorded Sales: {summary['sales_formatted']}",
+            f"Recorded Expenses: {summary['expenses_formatted']}",
+        ])
+    summary_lines.extend([summary["result_explanation"], "Based on records saved when this entry was added."])
+    details = []
+    for item in line_items_data:
+        detail = f"{item['type_code']} — {item['description']}: {item['amount']}"
+        if item["coverage_label"]:
+            detail += f" ({item['coverage_label']})"
+        details.append(detail)
+    message = "\n".join([
+        f"Hello {client_name},", "",
+        f"{bookkeeper_name} added a financial entry to your {period_label} records.", "",
+        *summary_lines, "", "New entry details", f"Entry date: {entry_date_formatted}",
+        f"Transactions recorded: {line_item_count}",
+        *(details or ["No individual transactions recorded."]), "",
+        "Please contact your bookkeeper if you need to review the details.", "", "SafeBooks",
+    ])
 
     logo_url = getattr(settings, "SAFEBOOKS_EMAIL_LOGO_URL", DEFAULT_EMAIL_LOGO_URL)
 
@@ -122,10 +159,9 @@ def send_financial_record_created_email(record: FinancialRecord) -> dict:
         "client_name": client_name,
         "bookkeeper_name": bookkeeper_name,
         "bookkeeper_email": bookkeeper_email,
-        "frequency_label": frequency_label,
         "period_label": period_label,
         "entry_date_formatted": entry_date_formatted,
-        "total_amount_formatted": total_amount_formatted,
+        **summary,
         "line_items": line_items_data,
         "line_item_count": line_item_count,
         "recipient_email": recipient_email,

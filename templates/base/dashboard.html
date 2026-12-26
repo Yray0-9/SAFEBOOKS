@@ -9,6 +9,7 @@
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'css/clients.css' %}?v=1.0">
 <link rel="stylesheet" href="{% static 'css/dashboard.css' %}?v=1.1">
+<link rel="stylesheet" href="{% static 'css/recorded_profit_loss.css' %}?v=1">
 {% endblock %}
 {% block topbar_meta %}
 <div class="dashboard-utility-strip" aria-label="Dashboard context">
@@ -239,7 +240,7 @@
                             <tr>
                                 <th>Client Name</th>
                                 <th>Entry Date</th>
-                                <th>Total Amount</th>
+                                <th>Entry Profit / Loss</th>
                             </tr>
                         </thead>
                         <tbody id="recentEntriesBody"></tbody>
@@ -362,6 +363,7 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'js/recorded_profit_loss.js' %}?v=1"></script>
 <script>
     (() => {
         const SIDEBAR_STATE_KEY = "safebooks.sidebarCollapsed";
@@ -635,13 +637,6 @@
             clientFilterSummary.textContent = `Showing ${label.toLowerCase()} (${resultCount} ${clientLabel})`;
         };
 
-        const currencyFormatter = new Intl.NumberFormat("en-PH", {
-            style: "currency",
-            currency: "PHP",
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-        });
-
         let filterTransitionTimer = null;
 
         const escapeHtml = (value) => {
@@ -662,8 +657,6 @@
             const parsed = Date.parse(String(value || ""));
             return Number.isNaN(parsed) ? 0 : parsed;
         };
-
-        const formatCurrency = (value) => currencyFormatter.format(value || 0);
 
         const formatEntryDate = (value) => {
             if (!value) {
@@ -1104,7 +1097,7 @@
                         <tr>
                             <td data-label="Client">${escapeHtml(entry.clientName)}</td>
                             <td data-label="Entry Date">${escapeHtml(formatEntryDate(entry.entryDate))}</td>
-                            <td data-label="Total Amount">${escapeHtml(formatCurrency(entry.totalAmount))}</td>
+                            <td data-label="Entry Profit / Loss">${window.SafeBooksRecordedProfitLoss.cell(entry.recordedProfitLoss, escapeHtml)}</td>
                         </tr>
                     `;
                 })
@@ -1239,8 +1232,6 @@
         };
 
         const mapRecentEntryFromApi = (entry) => {
-            const parsedAmount = Number.parseFloat(entry.total_amount || "0");
-
             return {
                 clientId: Number.parseInt(entry.client_id || "", 10) || null,
                 clientName: entry.client_name || "",
@@ -1248,7 +1239,7 @@
                 tradeName: entry.trade_name || "",
                 entryDate: entry.entry_date || "",
                 period: entry.period || CURRENT_PERIOD_LABEL || "",
-                totalAmount: Number.isFinite(parsedAmount) ? parsedAmount : 0,
+                recordedProfitLoss: entry.recorded_profit_loss,
             };
         };
 

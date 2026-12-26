@@ -1,0 +1,51 @@
+.recorded-result-cell {
+    display: grid;
+    gap: 0.12rem;
+    min-width: 0;
+}
+
+.recorded-result-value {
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.recorded-result-label,
+.recorded-result-detail {
+    display: block;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.recorded-result-label { font-weight: 700; }
+.recorded-result-detail { color: #61749a; }
+.recorded-result-value.is-profit, .recorded-result-label.is-profit { color: #14764e; }
+.recorded-result-value.is-loss, .recorded-result-label.is-loss { color: #b4232f; }
+.recorded-result-value.is-break_even, .recorded-result-label.is-break_even { color: #28538f; }
+.recorded-result-value.is-unavailable, .recorded-result-label.is-unavailable { color: #61749a; }
+
+.recorded-result-bases {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.3rem 0.65rem;
+    margin: 0.75rem 0 0.35rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid #e1e9fb;
+    font-size: 0.83rem;
+}
+
+.recorded-result-bases dt { color: #61749a; font-weight: 600; }
+.recorded-result-bases dd { margin: 0; text-align: right; font-weight: 700; overflow-wrap: anywhere; }
+body.theme-dark .recorded-result-detail,
+body.theme-dark .recorded-result-bases dt,
+body.theme-dark .recorded-result-value.is-unavailable,
+body.theme-dark .recorded-result-label.is-unavailable { color: #9eb0d3; }
+body.theme-dark .recorded-result-value.is-profit,
+body.theme-dark .recorded-result-label.is-profit { color: #72e3b0; }
+body.theme-dark .recorded-result-value.is-loss,
+body.theme-dark .recorded-result-label.is-loss { color: #fda4af; }
+body.theme-dark .recorded-result-value.is-break_even,
+body.theme-dark .recorded-result-label.is-break_even { color: #b3d1ff; }
+body.theme-dark .recorded-result-bases { border-color: #334155; }

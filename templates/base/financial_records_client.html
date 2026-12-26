@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="{% static 'css/client_tax_registration.css' %}?v=20261101-badge">
 <link rel="stylesheet" href="{% static 'css/reports.css' %}?v=20261109-print-centered">
 <link rel="stylesheet" href="{% static 'css/financial_records_client.css' %}?v=20261108-tax-worksheet">
+<link rel="stylesheet" href="{% static 'css/recorded_profit_loss.css' %}?v=1">
 {% endblock %}
 
 {% block skeleton %}
@@ -160,7 +161,7 @@
                 <thead>
                     <tr>
                         <th>Date</th>
-                        <th>Amount</th>
+                        <th>Entry Profit / Loss</th>
                         <th>Transaction Details</th>
                         <th>Actions</th>
                     </tr>
@@ -197,12 +198,19 @@
         </div>
         <div class="financial-summary-grid">
             <div class="financial-summary-item financial-summary-item-total">
-                <p>Total Amount</p>
-                <h3 id="summaryTotalAmount">&#8369;0.00</h3>
-                <small id="summaryEntriesHint">0 entries in this period</small>
+                <p>Recorded Profit / Loss</p>
+                <h3 id="summaryTotalAmount" class="recorded-result-value is-unavailable">—</h3>
+                <span id="summaryProfitLossStatus" class="recorded-result-label is-unavailable"></span>
+                <span id="summaryProfitLossDetail" class="recorded-result-detail"></span>
+                <dl class="recorded-result-bases" aria-label="Recorded comparison amounts">
+                    <dt>Sales</dt><dd id="summarySalesBasis">—</dd>
+                    <dt>Expenses</dt><dd id="summaryExpensesBasis">—</dd>
+                </dl>
+                <small>Sales less Expenses</small>
             </div>
             <div class="financial-summary-item financial-summary-item-breakdown">
-                <p>Breakdown by Type / Code</p>
+                <p id="summaryBreakdownHeading">Breakdown by Type / Code</p>
+                <small class="recorded-result-detail mb-2" id="summaryEntriesHint">0 entries in this period</small>
                 <ul class="financial-breakdown-list" id="summaryTypeBreakdown"></ul>
                 <p class="financial-breakdown-empty" id="summaryBreakdownEmpty">Breakdown will appear after a transaction detail is saved.</p>
             </div>
@@ -495,6 +503,7 @@
 <script src="{% static 'js/reports_shared.js' %}?v=20261110-worksheet-tax-codes"></script>
 <script src="{% static 'js/financial_coverage.js' %}?v=20261028-period-choices"></script>
 <script src="{% static 'js/client_tax_registration.js' %}?v=20261027"></script>
+<script src="{% static 'js/recorded_profit_loss.js' %}?v=1"></script>
 <script>
     (() => {
         const SIDEBAR_STATE_KEY = "safebooks.sidebarCollapsed";
@@ -569,6 +578,11 @@
         const financialEmptyState = document.getElementById("financialEmptyState");
 
         const summaryTotalAmount = document.getElementById("summaryTotalAmount");
+        const summaryProfitLossStatus = document.getElementById("summaryProfitLossStatus");
+        const summaryProfitLossDetail = document.getElementById("summaryProfitLossDetail");
+        const summarySalesBasis = document.getElementById("summarySalesBasis");
+        const summaryExpensesBasis = document.getElementById("summaryExpensesBasis");
+        const summaryBreakdownHeading = document.getElementById("summaryBreakdownHeading");
         const summaryEntriesHint = document.getElementById("summaryEntriesHint");
         const summaryTypeBreakdown = document.getElementById("summaryTypeBreakdown");
         const summaryBreakdownEmpty = document.getElementById("summaryBreakdownEmpty");
@@ -830,10 +844,6 @@
                 return [];
             }
             return entry.line_items;
-        };
-
-        const getEntryTotal = (entry) => {
-            return getEntryLineItems(entry).reduce((total, lineItem) => total + parseAmount(lineItem.amount), 0);
         };
 
         const entryCoverageLabel = (entry) => {
@@ -1404,22 +1414,31 @@
         };
 
         const renderSummary = () => {
-            const fallbackTotalAmount = activeRecords.reduce((grandTotal, entry) => grandTotal + getEntryTotal(entry), 0);
             const fallbackLineItemsCount = activeRecords.reduce((count, entry) => count + getEntryLineItems(entry).length, 0);
             const fallbackBreakdown = buildBreakdownByType(activeRecords);
 
-            const totalAmount = activeSummary ? parseAmount(activeSummary.total_amount) : fallbackTotalAmount;
             const totalLineItems = activeSummary ? Number.parseInt(activeSummary.line_item_count || 0, 10) : fallbackLineItemsCount;
             const breakdownByType = activeSummary && Array.isArray(activeSummary.breakdown)
                 ? activeSummary.breakdown.map((item) => ({
                     typeCode: item.type_code || "Uncategorized",
-                    totalAmount: parseAmount(item.total_amount),
+                    amountLabel: window.SafeBooksRecordedProfitLoss.money(item.total_amount),
                 }))
-                : fallbackBreakdown;
+                : fallbackBreakdown.map((item) => ({ ...item, amountLabel: formatCurrency(item.totalAmount) }));
 
+            const result = activeSummary?.recorded_profit_loss;
+            const display = window.SafeBooksRecordedProfitLoss.describe(result);
             if (summaryTotalAmount) {
-                summaryTotalAmount.textContent = formatCurrency(totalAmount);
+                summaryTotalAmount.textContent = display.amount;
+                summaryTotalAmount.className = `recorded-result-value ${display.tone}`;
             }
+            if (summaryProfitLossStatus) {
+                summaryProfitLossStatus.textContent = display.label;
+                summaryProfitLossStatus.className = `recorded-result-label ${display.tone}`;
+            }
+            if (summaryProfitLossDetail) summaryProfitLossDetail.textContent = display.detail;
+            if (summarySalesBasis) summarySalesBasis.textContent = window.SafeBooksRecordedProfitLoss.money(result?.sales_basis);
+            if (summaryExpensesBasis) summaryExpensesBasis.textContent = window.SafeBooksRecordedProfitLoss.money(result?.expenses_basis);
+            if (summaryBreakdownHeading) summaryBreakdownHeading.textContent = `Recorded amounts · ${getActivePeriodLabel()}`;
 
             if (summaryEntriesHint) {
                 const entryCountLabel = `${activeRecords.length} ${activeRecords.length === 1 ? "entry" : "entries"}`;
@@ -1432,7 +1451,7 @@
                 breakdownByType.forEach((item) => {
                     const listItem = document.createElement("li");
                     listItem.className = "financial-breakdown-item";
-                    listItem.innerHTML = `<span>${escapeHtml(window.SafeBooksTransactionCodeLabel(item.typeCode))}</span><strong>${formatCurrency(parseAmount(item.totalAmount))}</strong>`;
+                    listItem.innerHTML = `<span>${escapeHtml(window.SafeBooksTransactionCodeLabel(item.typeCode))}</span><strong>${escapeHtml(item.amountLabel)}</strong>`;
                     summaryTypeBreakdown.appendChild(listItem);
                 });
             }
@@ -1716,7 +1735,6 @@
             pagedEntries.forEach((entry) => {
                 const row = document.createElement("tr");
                 const detailsRow = document.createElement("tr");
-                const totalAmount = getEntryTotal(entry);
                 const lineItemCount = getEntryLineItems(entry).length;
                 const isExpanded = expandedEntryIds.has(entry.id);
                 const safeDate = escapeHtml(toDisplayText(entry.date));
@@ -1732,7 +1750,7 @@
                     <td data-label="Date">
                         <div>${safeDate}</div>
                     </td>
-                    <td data-label="Amount"><strong class="financial-entry-total">${formatCurrency(totalAmount)}</strong></td>
+                    <td data-label="Entry Profit / Loss">${window.SafeBooksRecordedProfitLoss.cell(entry.recorded_profit_loss, escapeHtml)}</td>
                     <td data-label="Transactions"><span class="financial-line-item-count">${lineItemCount} ${lineItemCount === 1 ? "Detail" : "Details"}</span></td>
                     <td class="financial-entry-actions-cell">
                         <div class="financial-entry-actions">
@@ -2738,7 +2756,7 @@
                     pendingDeleteRevision = String(entry.revision || "");
                     document.getElementById("deleteEntryStatus").hidden = true;
                     if (deleteEntryPeriodLabel) {
-                        deleteEntryPeriodLabel.textContent = `${getActivePeriodLabel()} \u2022 ${toDisplayText(entry.date)} \u2022 ${formatCurrency(getEntryTotal(entry))}`;
+                        deleteEntryPeriodLabel.textContent = `${getActivePeriodLabel()} \u2022 ${toDisplayText(entry.date)}`;
                     }
                     if (deleteEntryModal) {
                         deleteEntryModal.show();
